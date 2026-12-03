@@ -81,6 +81,8 @@
 .am-ico:hover{background:var(--hover,#f1f3f4)}
 .am-ico.del:hover{color:var(--bad,#c5221f)}
 .am-ayuda{font-size:12px;color:var(--text-2,#5f6368);margin:-2px 0 6px}
+.am-aviso{display:flex;gap:8px;align-items:flex-start;background:var(--primary-soft,#e8f0fe);color:var(--tip-ink,#174ea6);border-radius:8px;padding:10px 12px;font-size:13px;line-height:1.45;margin-bottom:14px}
+.am-aviso i{margin-top:2px}
 .am-cargando{padding:40px;text-align:center;color:var(--text-2,#5f6368)}
 @media (max-width:600px){.am-doc td.am-k{width:36%}.am-head{padding:14px 16px}.am-body{padding:14px 16px}}
 `;
@@ -204,11 +206,7 @@
     if (st.registro?.updated_at) {
       partes.push(`Última actualización: ${esc(fmtFecha(st.registro.updated_at))}${st.registro.actualizado_por_nombre ? ' · ' + esc(st.registro.actualizado_por_nombre) : ''}`);
     }
-    const izq = partes.join('');
-    const der = (st.eje?.url_ayuda || '').startsWith('http')
-      ? `<a href="${esc(st.eje.url_ayuda)}" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square"></i> Ver ayuda memoria anterior (Google Docs)</a>`
-      : '';
-    document.getElementById('amFoot').innerHTML = `<span>${izq}</span><span>${der}</span>`;
+    document.getElementById('amFoot').innerHTML = `<span>${partes.join('')}</span>`;
   }
 
   // ── Editor ──
@@ -232,6 +230,9 @@
       </div>`).join('');
 
     document.getElementById('amBody').innerHTML = `
+      <div class="am-aviso"><i class="fa-solid fa-circle-info"></i>
+        La ayuda memoria guarda <b>solo texto</b>: no se pueden agregar imágenes ni archivos, para no llenar la base de datos.
+        Si necesitas adjuntar fotos o planos, súbelos al Repositorio.</div>
       ${filas || '<div class="am-vacio"><p>Sin filas. Agrega una.</p></div>'}
       <button class="am-btn" onclick="AyudaMemoria._agregar()"><i class="fa-solid fa-plus"></i> Agregar fila</button>`;
 
