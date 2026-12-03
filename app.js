@@ -578,6 +578,7 @@ function renderList() {
         <div class="eje-right-sub" style="color:var(--text-muted)">Sin hitos aún. Usa el botón Hito para agregar.</div></div>
         <div style="display:flex;gap:6px">
           <button class="btn-add-inline" data-eje="${esc(actName)}" onclick="abrirNuevoHito(this.dataset.eje)"><i class="fa-solid fa-plus"></i> Hito</button>
+          <button class="btn-add-inline" title="Ayuda memoria del eje" data-eje="${esc(actName)}" onclick="AyudaMemoria.abrir(this.dataset.eje)"><i class="fa-solid fa-file-lines" style="color:var(--blue)"></i> Ayuda memoria</button>
           <button class="btn-eje-action" style="opacity:1;font-size:14px" data-eje="${esc(actName)}" onclick="abrirConfigEje(this.dataset.eje)"><i class="fa-solid fa-gear"></i></button>
         </div>
       </div>`;
@@ -681,6 +682,9 @@ function renderList() {
           <button class="btn-add-inline" title="Reuniones del eje"
             data-eje="${esc(actName)}"
             onclick="event.stopPropagation();togglePanelReuniones(this.dataset.eje)"><i class="fa-solid fa-calendar-days" style="color:var(--blue)"></i> Reuniones</button>
+          <button class="btn-add-inline" title="Ayuda memoria del eje"
+            data-eje="${esc(actName)}"
+            onclick="event.stopPropagation();AyudaMemoria.abrir(this.dataset.eje)"><i class="fa-solid fa-file-lines" style="color:var(--blue)"></i> Ayuda memoria</button>
           ${(currentPerfil?.rol==='admin' || ejesData.find(e=>e.nombre===actName)?.creado_por===currentUser?.id) ? `
           <button class="btn-eje-action" style="opacity:1;font-size:14px"
                 title="Configurar eje"
@@ -741,34 +745,30 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
 
   const nombreOriginal = document.getElementById('ejeNombreOriginal').value.trim();
   const nuevoNombre    = document.getElementById('ejeNombre').value.trim();
-  const urlAyuda       = document.getElementById('ejeUrlAyuda').value.trim() || null;
-  const urlFicha       = document.getElementById('ejeUrlFicha').value.trim() || null;
   const tipo           = document.getElementById('ejeTipo').value;
+  // Nota: los enlaces antiguos (url_ayuda / url_ficha) ya no se editan aquí; se conservan tal como están.
+  // La ayuda memoria ahora se llena dentro de la plataforma (ayuda-memoria.js).
 
   if (!nuevoNombre) { alert('El nombre no puede estar vacío.'); btn.disabled = false; btn.textContent = 'Guardar'; hideSavingOverlay(); return; }
 
   let error;
   if (nombreOriginal) {
-    // Actualizar nombre y URLs en tabla ejes
+    // Actualizar nombre y categoría en tabla ejes (los enlaces antiguos no se tocan)
     ({ error } = await sb.from('ejes')
-      .update({ nombre: nuevoNombre, url_ayuda: urlAyuda, url_ficha: urlFicha, tipo: tipo })
+      .update({ nombre: nuevoNombre, tipo: tipo })
       .eq('nombre', nombreOriginal));
     if (error) { alert('Error: ' + error.message); btn.disabled=false; btn.textContent='Guardar eje'; hideSavingOverlay(); return; }
     // Actualizar actividades solo si cambió el nombre
     if (nombreOriginal !== nuevoNombre) {
       await sb.from('hitos').update({ eje_nombre: nuevoNombre }).eq('eje_nombre', nombreOriginal);
       await sb.from('actividades')
-        .update({ actividad_general: nuevoNombre, url_ayuda_memoria: urlAyuda, url_ficha_actividad: urlFicha })
+        .update({ actividad_general: nuevoNombre })
         .eq('actividad_general', nombreOriginal);
       // Actualizar POI programado con el nuevo nombre
       await sb.from('poi_programado').update({ eje_nombre: nuevoNombre }).eq('eje_nombre', nombreOriginal);
       // Actualizar reuniones y evidencias POI con el nuevo nombre
       await sb.from('reuniones').update({ eje_nombre: nuevoNombre }).eq('eje_nombre', nombreOriginal);
       await sb.from('poi_evidencias').update({ eje_nombre: nuevoNombre }).eq('eje_nombre', nombreOriginal);
-    } else {
-      await sb.from('actividades')
-        .update({ url_ayuda_memoria: urlAyuda, url_ficha_actividad: urlFicha })
-        .eq('actividad_general', nombreOriginal);
     }
     // Log de edición del eje
     const logEje = [];
@@ -790,8 +790,6 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
     // Nueva estrategia — insertar en tabla ejes
     ({ error } = await sb.from('ejes').insert({
       nombre:    nuevoNombre,
-      url_ayuda: urlAyuda,
-      url_ficha: urlFicha,
       tipo:      tipo,
       creado_por: currentUser.id,
     }));
@@ -897,8 +895,6 @@ window.abrirNuevaEstrategia = function() {
   document.getElementById('ejeNombreOriginal').value = '';
   document.getElementById('ejeNombre').value         = '';
   document.getElementById('ejeTipo').value           = categoriaSeleccionada || 'Planificación';
-  document.getElementById('ejeUrlAyuda').value       = '';
-  document.getElementById('ejeUrlFicha').value       = '';
   document.getElementById('ejeModalSub').textContent = 'Nueva estrategia — ' + (categoriaSeleccionada || 'Planificación');
   document.querySelector('#ejeModal .modalTitle').textContent = 'Nueva Estrategia';
   document.getElementById('btnDeleteEje').style.display = 'none';
@@ -1770,19 +1766,13 @@ function fmtMonthEs(d) {
   return (m.charAt(0).toUpperCase() + m.slice(1)).replace('.','');
 }
 
+// Botón "Ayuda memoria" del cronograma: abre la ayuda memoria del eje elegido
 function updateGanttDocButtons(actividadGeneral) {
   const btnAM = document.getElementById('btnAyudaMemoria');
-  const btnFA = document.getElementById('btnFichaActividad');
-  if (!btnAM || !btnFA) return;
-
-  // Buscar URL en tabla ejes
-  const eje = ejesData.find(e => e.nombre === actividadGeneral);
-  const urlAM = eje?.url_ayuda || (rawData||[]).find(r => (r.actividad_general||'').trim() === actividadGeneral && r.url_ayuda_memoria)?.url_ayuda_memoria || '';
-  const urlFA = eje?.url_ficha || (rawData||[]).find(r => (r.actividad_general||'').trim() === actividadGeneral && r.url_ficha_actividad)?.url_ficha_actividad || '';
-  btnAM.href = urlAM?.startsWith('http') ? urlAM : '#';
-  btnFA.href = urlFA?.startsWith('http') ? urlFA : '#';
-  btnAM.classList.toggle('btn-doc-disabled', !urlAM?.startsWith('http'));
-  btnFA.classList.toggle('btn-doc-disabled', !urlFA?.startsWith('http'));
+  if (!btnAM) return;
+  const existe = !!actividadGeneral && ejesData.some(e => e.nombre === actividadGeneral);
+  btnAM.dataset.eje = existe ? actividadGeneral : '';
+  btnAM.classList.toggle('btn-doc-disabled', !existe);
 }
 
 
@@ -2263,8 +2253,6 @@ function bindEvents() {
 }
 // ========= CONFIGURAR EJE (modal) =========
 window.abrirConfigEje = function(nombreActual) {
-  const fila = rawData.find(r => r.actividad_general === nombreActual && (r.url_ayuda_memoria || r.url_ficha_actividad))
-            || rawData.find(r => r.actividad_general === nombreActual);
   const count = rawData.filter(r => r.actividad_general === nombreActual).length;
 
   document.getElementById('ejeNombreOriginal').value = nombreActual;
@@ -2272,8 +2260,6 @@ window.abrirConfigEje = function(nombreActual) {
   const ejeActual = ejesData.find(e => e.nombre === nombreActual);
   document.getElementById('ejeTipo').value = ejeActual?.tipo || 'Planificación';
   document.getElementById('ejetipoGroup').style.display = '';
-  document.getElementById('ejeUrlAyuda').value       = fila?.url_ayuda_memoria || '';
-  document.getElementById('ejeUrlFicha').value       = fila?.url_ficha_actividad || '';
   document.getElementById('ejeModalSub').textContent = `${count} actividad${count!==1?'es':''} en este eje`;
   document.querySelector('#ejeModal .modalTitle').textContent = 'Configurar Eje de Trabajo';
   document.getElementById('btnDeleteEje').style.display = '';

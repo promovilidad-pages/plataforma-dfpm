@@ -346,8 +346,7 @@
 
   <!-- Docs -->
   <div class="header-docs">
-    <a id="btnAyudaMemoria" class="btn-ctrl" href="#" target="_blank" style="text-decoration:none;opacity:0.4;pointer-events:none"><i class="fa-solid fa-file-lines"></i> Ayuda Memoria</a>
-    <a id="btnFichaActividad" class="btn-ctrl" href="#" target="_blank" style="text-decoration:none;opacity:0.4;pointer-events:none"><i class="fa-solid fa-file-lines"></i> Ficha Actividad</a>
+    <button type="button" id="btnAyudaMemoria" class="btn-ctrl" style="opacity:0.4;pointer-events:none" onclick="AyudaMemoria.abrir(this.dataset.eje)"><i class="fa-solid fa-file-lines"></i> Ayuda Memoria</button>
   </div>
   <button type="button" class="btn-tema" aria-label="Cambiar a modo oscuro" title="Cambiar a modo oscuro"><i class="fa-solid fa-moon"></i></button>
 </div>
@@ -578,22 +577,14 @@ window.selectEje = function(nombre) {
 };
 
 // ── Doc buttons ──
+// Botón "Ayuda memoria": abre la ayuda memoria del eje elegido (ayuda-memoria.js)
 function updateDocButtons(actName) {
   const btnAM = document.getElementById('btnAyudaMemoria');
-  const btnFA = document.getElementById('btnFichaActividad');
-  const eje = ejesData.find(e => e.nombre === actName);
-  const urlAM = eje?.url_ayuda || '';
-  const urlFA = eje?.url_ficha || '';
-  if (urlAM?.startsWith('http')) {
-    btnAM.href = urlAM; btnAM.style.opacity='1'; btnAM.style.pointerEvents='';
-  } else {
-    btnAM.href = '#'; btnAM.style.opacity='0.4'; btnAM.style.pointerEvents='none';
-  }
-  if (urlFA?.startsWith('http')) {
-    btnFA.href = urlFA; btnFA.style.opacity='1'; btnFA.style.pointerEvents='';
-  } else {
-    btnFA.href = '#'; btnFA.style.opacity='0.4'; btnFA.style.pointerEvents='none';
-  }
+  if (!btnAM) return;
+  const existe = !!actName && ejesData.some(e => e.nombre === actName);
+  btnAM.dataset.eje = existe ? actName : '';
+  btnAM.style.opacity = existe ? '1' : '0.4';
+  btnAM.style.pointerEvents = existe ? '' : 'none';
 }
 
 // ── Render Gantt ──
@@ -959,5 +950,6 @@ document.getElementById('detailModal').addEventListener('click', e => {
     });
   })();
 </script>
+<script src="ayuda-memoria.js"></script>
 </body>
 </html>

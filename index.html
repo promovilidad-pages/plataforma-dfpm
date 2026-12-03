@@ -170,8 +170,7 @@
         <div class="feed-header">
           <span>Cronograma de Proyecto</span>
           <div class="gantt-actions">
-            <a id="btnAyudaMemoria" class="btn-ghost btn-sm btn-doc-disabled" href="#" target="_blank" rel="noopener"><i class="fa-solid fa-file-lines"></i> Ayuda Memoria</a>
-            <a id="btnFichaActividad" class="btn-ghost btn-sm btn-doc-disabled" href="#" target="_blank" rel="noopener"><i class="fa-solid fa-file-lines"></i> Ficha de Actividad</a>
+            <button type="button" id="btnAyudaMemoria" class="btn-ghost btn-sm btn-doc-disabled" onclick="AyudaMemoria.abrir(this.dataset.eje)"><i class="fa-solid fa-file-lines"></i> Ayuda Memoria</button>
             <select id="ganttActividad" class="select-small" title="Actividad general">
               <option value="">Actividad general…</option>
             </select>
@@ -705,14 +704,6 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
             <option value="Administrativo">Administrativo</option>
           </select>
         </div>
-        <div class="form-group span2">
-          <label>URL Ayuda Memoria</label>
-          <input type="url" id="ejeUrlAyuda" placeholder="https://docs.google.com/..."/>
-        </div>
-        <div class="form-group span2">
-          <label>URL Ficha de Actividad</label>
-          <input type="url" id="ejeUrlFicha" placeholder="https://docs.google.com/..."/>
-        </div>
         <div class="form-actions span2" style="justify-content:space-between">
           <button type="button" class="btn-danger" id="btnDeleteEje"><i class="fa-solid fa-trash"></i> Eliminar eje</button>
           <div style="display:flex;gap:8px">
@@ -1105,6 +1096,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="app.js"></script>
+<script src="ayuda-memoria.js"></script>
 <div class="nav-scrim" id="navScrim"></div>
 <script>
   // Mostrar / ocultar la barra lateral (independiente de app.js)
