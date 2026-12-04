@@ -540,6 +540,25 @@
     #btnGuardarPoi:hover { background: var(--primary-hover) !important; box-shadow: var(--shadow-1); }
     #btnGuardarPoi:disabled { opacity: .7; cursor: default; }
 
+    /* ── Ejes plegables (Evidencias POI y Comisiones): una fila por eje, clic para ver el detalle ── */
+    .eje-acordeon { background:var(--surface);border-radius:12px;border:1px solid var(--line);margin-bottom:8px;overflow:hidden; }
+    .eje-acordeon-head {
+      display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;
+      padding:12px 16px 12px 12px;cursor:pointer;user-select:none;transition:background .15s;
+    }
+    .eje-acordeon-head:hover { background:var(--hover); }
+    .eje-acordeon-head:focus-visible { outline:2px solid var(--primary);outline-offset:-2px; }
+    .eje-acordeon-chev { width:24px;text-align:center;color:var(--text-2);font-size:12px;transition:transform .2s;flex-shrink:0; }
+    .eje-acordeon.abierto .eje-acordeon-chev { transform:rotate(90deg); }
+    .eje-acordeon-body { display:none;border-top:1px solid var(--line); }
+    .eje-acordeon.abierto .eje-acordeon-body { display:block; }
+    .eje-acordeon-body table { width:100%;border-collapse:collapse; }
+    .acordeon-todos {
+      height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);
+      color:var(--text-2);font-size:13px;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+    }
+    .acordeon-todos:hover { background:var(--hover); }
+
     /* ── Modal evidencias ── */
     .ev-modal {
       position:fixed;inset:0;background:rgba(32,33,36,.5);z-index:200;
@@ -708,6 +727,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
         <span style="font-weight:500;font-size:16px;color:var(--text)"><i class="fa-solid fa-paperclip" style="color:var(--muted)"></i> Evidencias POI — Documentos por Hito</span>
         <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" class="acordeon-todos" data-lista="evidenciasLista"><i class="fa-solid fa-angles-down"></i> <span>Abrir todos</span></button>
           <select id="evidenciasAnio"></select>
           <select id="evidenciasCategoria">
             <option value="">Todas las categorías</option>
@@ -729,6 +749,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:8px">
         <span style="font-weight:500;font-size:16px;color:var(--text)"><i class="fa-solid fa-plane" style="color:var(--muted)"></i> Viajes de Comisión — Resumen por Eje</span>
         <div style="display:flex;gap:8px;align-items:center">
+          <button type="button" class="acordeon-todos" data-lista="comisionesLista"><i class="fa-solid fa-angles-down"></i> <span>Abrir todos</span></button>
           <select id="comisionesAnio"></select>
           <select id="comisionesCategoria">
           <option value="">Todas las categorías</option>
@@ -1552,6 +1573,61 @@ async function guardarPoi() {
   await loadPoi();
 }
 
+// ========= EJES PLEGABLES (Evidencias POI y Comisiones) =========
+// Cada eje se ve en una sola fila; al hacer clic se abre el detalle.
+// Se recuerda qué ejes están abiertos para que no se cierren al guardar una evidencia o cambiar un filtro.
+const ejesAbiertos = { evidencias: new Set(), comisiones: new Set() };
+function ejeAbierto(grupo, nombre) { return ejesAbiertos[grupo].has(nombre); }
+
+function alternarEje(card, abrir) {
+  const abierto = abrir ?? !card.classList.contains('abierto');
+  const set = ejesAbiertos[card.dataset.grupo];
+  const nombre = decodeURIComponent(card.dataset.eje);
+  card.classList.toggle('abierto', abierto);
+  card.querySelector('.eje-acordeon-head')?.setAttribute('aria-expanded', abierto);
+  abierto ? set.add(nombre) : set.delete(nombre);
+}
+
+// Texto del botón "Abrir todos / Cerrar todos" según el estado actual de la lista
+function actualizarBotonTodos(listaId) {
+  const btn = document.querySelector(`.acordeon-todos[data-lista="${listaId}"]`);
+  const cards = [...document.querySelectorAll(`#${listaId} .eje-acordeon`)];
+  if (!btn) return;
+  btn.style.display = cards.length > 1 ? '' : 'none';
+  const todosAbiertos = cards.length && cards.every(c => c.classList.contains('abierto'));
+  btn.querySelector('i').className = todosAbiertos ? 'fa-solid fa-angles-up' : 'fa-solid fa-angles-down';
+  btn.querySelector('span').textContent = todosAbiertos ? 'Cerrar todos' : 'Abrir todos';
+}
+
+['evidenciasLista', 'comisionesLista'].forEach(listaId => {
+  const lista = document.getElementById(listaId);
+  if (!lista) return;
+  const alternarDesde = e => {
+    const head = e.target.closest('.eje-acordeon-head');
+    if (!head || !lista.contains(head)) return;
+    alternarEje(head.closest('.eje-acordeon'));
+    actualizarBotonTodos(listaId);
+  };
+  lista.addEventListener('click', alternarDesde);
+  lista.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('eje-acordeon-head')) {
+      e.preventDefault();
+      alternarDesde(e);
+    }
+  });
+  // Mantener el texto del botón al día cada vez que la lista se vuelve a dibujar
+  new MutationObserver(() => actualizarBotonTodos(listaId)).observe(lista, { childList: true });
+});
+
+document.querySelectorAll('.acordeon-todos').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const cards = [...document.querySelectorAll(`#${btn.dataset.lista} .eje-acordeon`)];
+    const abrir = !cards.every(c => c.classList.contains('abierto'));
+    cards.forEach(c => alternarEje(c, abrir));
+    actualizarBotonTodos(btn.dataset.lista);
+  });
+});
+
 // ========= EVIDENCIAS POI =========
 let evidenciasData = [];
 let evPoiData      = {};  // poi_programado cargado para el año de evidencias
@@ -1715,20 +1791,28 @@ function renderEvidencias() {
         </tr>`;
       }).join('');
 
+      // Resumen para la fila plegada: cuántos hitos tienen evidencia registrada
+      const conEvidencia = hitosEje.filter(h => evidenciasData.some(e => e.hito_nombre === h.nombre && e.eje_nombre === eje.nombre)).length;
+      const colorEv = conEvidencia === hitosEje.length ? 'var(--ok)' : conEvidencia > 0 ? 'var(--warn)' : 'var(--text-2)';
+
       html += `
-        <div style="background:var(--surface);border-radius:12px;border:1px solid var(--line);margin-bottom:16px;overflow:hidden">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:14px 16px 14px 20px;background:var(--surface);border-bottom:1px solid var(--line)">
-            <div style="display:flex;align-items:center;gap:10px">
+        <div class="eje-acordeon${ejeAbierto('evidencias', eje.nombre) ? ' abierto' : ''}" data-grupo="evidencias" data-eje="${encodeURIComponent(eje.nombre)}">
+          <div class="eje-acordeon-head" role="button" tabindex="0" aria-expanded="${ejeAbierto('evidencias', eje.nombre)}">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0">
+              <i class="fa-solid fa-chevron-right eje-acordeon-chev"></i>
               <span style="width:10px;height:10px;border-radius:50%;background:${colorCat};display:inline-block;flex-shrink:0"></span>
               <span style="font-weight:500;font-size:15px;color:var(--text)">${esc(eje.nombre)}</span>
               <span style="font-size:12px;font-weight:500;background:var(--hover);padding:2px 10px;border-radius:999px;color:var(--text-2);white-space:nowrap">${esc(cat)}</span>
             </div>
-            <div style="display:flex;gap:12px;align-items:center">
+            <div style="display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap">
+              <span style="font-size:13px;color:var(--text-2)">${hitosEje.length} hito${hitosEje.length !== 1 ? 's' : ''}</span>
+              <span style="font-size:13px;color:${colorEv};font-variant-numeric:tabular-nums"><i class="fa-solid fa-link"></i> ${conEvidencia}/${hitosEje.length} con evidencia</span>
               <span style="font-size:13px;color:var(--primary-ink);font-weight:500;font-variant-numeric:tabular-nums">P: ${totalP || '—'}</span>
               <span style="font-size:13px;color:var(--ok);font-weight:500;font-variant-numeric:tabular-nums">E: ${totalE || '—'}</span>
             </div>
           </div>
-          <table style="width:100%;border-collapse:collapse">
+          <div class="eje-acordeon-body">
+          <table>
             <thead>
               <tr style="background:var(--bg);border-bottom:1px solid var(--line)">
                 <th style="padding:10px 16px;font-size:12px;font-weight:500;color:var(--text-2);text-align:left;width:45%">Hito POI</th>
@@ -1738,6 +1822,7 @@ function renderEvidencias() {
             </thead>
             <tbody>${hitosRows}</tbody>
           </table>
+          </div>
         </div>`;
     });
   });
@@ -1976,9 +2061,10 @@ function renderComisiones() {
     personasUnicas.forEach(p => granPersonasSet.add(p));
 
     html += `
-      <div style="background:var(--surface);border-radius:12px;border:1px solid var(--line);margin-bottom:16px;overflow:hidden">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;padding:14px 16px 14px 20px;background:var(--surface);border-bottom:1px solid var(--line)">
-          <div style="display:flex;align-items:center;gap:10px">
+      <div class="eje-acordeon${ejeAbierto('comisiones', ejeNombre) ? ' abierto' : ''}" data-grupo="comisiones" data-eje="${encodeURIComponent(ejeNombre)}">
+        <div class="eje-acordeon-head" role="button" tabindex="0" aria-expanded="${ejeAbierto('comisiones', ejeNombre)}">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <i class="fa-solid fa-chevron-right eje-acordeon-chev"></i>
             <span style="width:10px;height:10px;border-radius:50%;background:${colorCat};display:inline-block;flex-shrink:0"></span>
             <span style="font-weight:500;font-size:15px;color:var(--text)">${esc(ejeNombre)}</span>
             <span style="font-size:12px;font-weight:500;background:var(--hover);padding:2px 10px;border-radius:999px;color:var(--text-2);white-space:nowrap">${esc(cat)}</span>
@@ -1992,7 +2078,8 @@ function renderComisiones() {
             <span style="font-size:14px;font-weight:500;color:var(--text);font-variant-numeric:tabular-nums">Total: S/. ${ejeTotal.toLocaleString('es-PE')}</span>
           </div>
         </div>
-        <table style="width:100%;border-collapse:collapse">
+        <div class="eje-acordeon-body">
+        <table>
           <thead>
             <tr style="background:var(--bg);border-bottom:1px solid var(--line)">
               <th style="padding:10px 14px 10px 20px;font-size:12px;font-weight:500;color:var(--text-2);white-space:nowrap;text-align:left;width:23%">Actividad</th>
@@ -2017,12 +2104,13 @@ function renderComisiones() {
             </tr>
           </tfoot>
         </table>
+        </div>
       </div>`;
   });
 
   // Gran total
   html += `
-    <div style="background:var(--primary-soft);border-radius:12px;border:1px solid transparent;padding:16px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 24px">
+    <div style="background:var(--primary-soft);border-radius:12px;border:1px solid transparent;margin-top:16px;padding:16px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 24px">
       <span style="font-weight:500;font-size:16px;color:var(--primary-ink)"><i class="fa-solid fa-plane"></i> Gran total — Viajes de Comisión</span>
       <div style="display:flex;gap:8px 24px;align-items:center;flex-wrap:wrap">
         <span style="font-size:13px;color:var(--text-2)">${ejesConComisiones.length} eje${ejesConComisiones.length>1?'s':''} · ${granPersonasSet.size} persona${granPersonasSet.size!==1?'s':''} únicas</span>
