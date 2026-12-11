@@ -47,6 +47,12 @@ window.addEventListener('DOMContentLoaded', async () => {
     window.location.href = 'reportes.html';
     return;
   }
+  // Saludo de bienvenida en el encabezado (saludo.js). Es decorativo: si no está o falla, no pasa nada.
+  if (typeof window.mostrarSaludo === 'function') {
+    try {
+      window.mostrarSaludo(currentPerfil?.nombre || currentUser.email.split('@')[0], currentPerfil?.rol || 'tecnico');
+    } catch (e) { /* sin saludo */ }
+  }
   bindNav();
   bindEvents();
   await loadActividades();
