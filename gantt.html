@@ -309,6 +309,8 @@
       .label-cell.task-row { padding-left: 16px; }
     }
   </style>
+  <link rel="stylesheet" href="tipografia.css"/><!-- letras estilo Claude: Source Serif 4 + Public Sans -->
+  <link rel="stylesheet" href="paleta-calida.css"/><!-- colores cálidos estilo Claude (claro y oscuro) -->
 </head>
 <body style="opacity:0">
 <style>
@@ -320,7 +322,7 @@
   #appLoaderGantt.fade-out { opacity:0;pointer-events:none; }
   .gantt-spinner {
     width:40px;height:40px;border:3px solid var(--line-soft);
-    border-top-color:#1a73e8;border-radius:50%;
+    border-top-color:var(--primary, #1a73e8);border-radius:50%;
     animation:ganttSpin .7s linear infinite;
   }
   @keyframes ganttSpin { to { transform:rotate(360deg); } }

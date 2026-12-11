@@ -602,6 +602,8 @@
     .ev-btn-danger { height:36px;padding:0 16px;border-radius:999px;background:var(--surface);color:var(--bad);border:1px solid var(--line);font-size:13px;font-weight:500;cursor:pointer;font-family:inherit; }
     .ev-btn-danger:hover { background:var(--bad-bg);border-color:var(--bad-line); }
   </style>
+  <link rel="stylesheet" href="tipografia.css"/><!-- letras estilo Claude: Source Serif 4 + Public Sans -->
+  <link rel="stylesheet" href="paleta-calida.css"/><!-- colores cálidos estilo Claude (claro y oscuro) -->
 </head>
 <body style="opacity:0">
 <style>
@@ -613,7 +615,7 @@
   #appLoaderReportes.fade-out { opacity:0;pointer-events:none; }
   .rep-spinner {
     width:40px;height:40px;border:3px solid var(--primary-soft);
-    border-top-color:#1a73e8;border-radius:50%;
+    border-top-color:var(--primary, #1a73e8);border-radius:50%;
     animation:repSpin .7s linear infinite;
   }
   @keyframes repSpin { to { transform:rotate(360deg); } }

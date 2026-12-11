@@ -1,0 +1,124 @@
+/* =============================================
+   PLATAFORMA DFPM — Paleta cálida (tipo Claude): fondo crema y acento terracota
+   2026-12-10. Se carga al FINAL de cada página, después de tipografia.css.
+   Cambia las variables de color del modo claro y del modo oscuro.
+   No toca JS, Supabase ni registros.
+   Los colores de estado (verde hecho, azul en proceso, ámbar, rojo) se mantienen
+   para que no cambie el significado de las barras ni de las etiquetas.
+   Para quitarla: borrar este archivo y su <link> en cada .html.
+   ============================================= */
+
+html:root:not([data-theme="dark"]) {
+  /* Fondos y bordes */
+  --bg:            #f5f4ed;
+  --surface:       #fdfcf9;
+  --white:         #fdfcf9;
+  --line:          #e0dccf;
+  --line-soft:     #ebe8de;
+  --line-strong:   #c9c3b3;
+  --border:        #e0dccf;
+  --hover:         #efece3;
+
+  /* Texto */
+  --text:          #141413;
+  --text-2:        #5e5d59;
+  --text-3:        #73726c;
+  --muted:         #5e5d59;
+
+  /* Acento terracota (botones, enlaces, selección) */
+  --primary:         #b85a3a;
+  --primary-hover:   #9f4b2f;
+  --primary-soft:    #f6e9e2;
+  --primary-soft-2:  #efd8cc;
+  --primary-ink:     #a9502f;
+  --primary-line:    #e3bca9;
+  --accent:          #b85a3a;
+  --accent-dk:       #9f4b2f;
+  --soft-hover:      #faf3ee;
+  --soft-hover-line: #ecc9b9;
+  --blue-tint:       #fbf6f2;
+  --tip-ink:         #8a4127;
+
+  /* Escala de grises cálidos */
+  --ink:     #141413;
+  --ink-80:  #3d3d3a;
+  --ink-60:  #5e5d59;
+  --ink-40:  #87867f;
+  --ink-20:  #c9c3b3;
+  --ink-10:  #e0dccf;
+  --ink-05:  #f5f4ed;
+
+  --glass-bg:        #fdfcf9;
+  --glass-bg-strong: #fdfcf9;
+  --glass-border:    #e0dccf;
+
+  /* Sombras y sombreados más suaves, en tono cálido */
+  --hover-overlay: rgba(20,20,19,.06);
+  --grid-line:     rgba(20,20,19,.07);
+  --shade-0:       rgba(20,20,19,.02);
+  --shade-1:       rgba(20,20,19,.04);
+  --shade-2:       rgba(20,20,19,.06);
+  --shadow-1: 0 1px 2px rgba(20,20,19,.08), 0 1px 3px 1px rgba(20,20,19,.05);
+  --shadow-2: 0 1px 3px rgba(20,20,19,.10), 0 4px 10px 3px rgba(20,20,19,.06);
+}
+
+/* ── MODO OSCURO cálido (mismos tonos que el proyecto SUMO 3D) ──
+   Gris carbón con un toque marrón y acento terracota claro.
+   Los colores de estado conservan su significado (verde, azul, ámbar, rojo). */
+html:root[data-theme="dark"] {
+  --bg:            #1f1e1c;
+  --surface:       #2a2926;
+  --white:         #2a2926;
+  --line:          #3d3b36;
+  --line-soft:     #35332f;
+  --line-strong:   #4d4a43;
+  --border:        #3d3b36;
+  --hover:         #34322e;
+
+  --text:          #f2efe6;
+  --text-2:        #b8b3a7;
+  --text-3:        #8a857a;
+  --muted:         #b8b3a7;
+
+  --primary:         #d97757;
+  --primary-hover:   #e58a6b;
+  --primary-soft:    #3a2a22;
+  --primary-soft-2:  #4a342a;
+  --primary-ink:     #f0a283;
+  --primary-line:    #6b4535;
+  --on-primary:      #1f1e1c;
+  --accent:          #d97757;
+  --accent-dk:       #e58a6b;
+  --soft-hover:      #322a25;
+  --soft-hover-line: #6b4535;
+  --blue-tint:       #2d2622;
+  --tip-ink:         #f0a283;
+
+  --ink:     #f2efe6;
+  --ink-80:  #e6e2d6;
+  --ink-60:  #b8b3a7;
+  --ink-40:  #8a857a;
+  --ink-20:  #4d4a43;
+  --ink-10:  #3d3b36;
+  --ink-05:  #262522;
+
+  --bg-app:     #1f1e1c;
+  --bg-card:    #2a2926;
+  --text-main:  #f2efe6;
+  --text-muted: #b8b3a7;
+  --text-soft:  #4d4a43;
+  --sidebar-bg:     #1f1e1c;
+  --sidebar-panel:  #1f1e1c;
+  --sidebar-border: #35332f;
+  --glass-bg:        #2a2926;
+  --glass-bg-strong: #2a2926;
+  --glass-border:    #3d3b36;
+
+  --hover-overlay: rgba(242,239,230,.07);
+  --grid-line:     rgba(242,239,230,.06);
+  --shade-0:       rgba(242,239,230,.02);
+  --shade-1:       rgba(242,239,230,.035);
+  --shade-2:       rgba(242,239,230,.05);
+  --shadow-1: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-2: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.3);
+}
