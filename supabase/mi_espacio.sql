@@ -259,3 +259,10 @@ insert into public.ciudades (ciudad, municipalidad, dpto) values
   ('Trujillo',         'Municipalidad Provincial de Trujillo',         'La Libertad'),
   ('Tumbes',           'Municipalidad Provincial de Tumbes',           'Tumbes')
 on conflict (ciudad) do nothing;
+
+-- ---------- Fase 3 (2026-12-13, migración notas_tipo_items) ----------
+-- Notas de texto libre o lista con casillas. items = [{ "texto": "...", "hecho": true|false }]
+alter table public.notas
+  add column if not exists tipo  text  not null default 'texto' check (tipo in ('texto','lista')),
+  add column if not exists items jsonb not null default '[]'::jsonb;
+comment on column public.notas.items is 'Solo si tipo = lista: [{ "texto": "...", "hecho": true|false }]';
