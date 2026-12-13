@@ -489,12 +489,40 @@ function pctAvg(rows) {
   return Math.round(activas.reduce((s,r)=>s+(r.avance||0),0)/activas.length);
 }
 
+// ── Recordar filtros al recargar (sessionStorage: solo esta pestaña del navegador) ──
+function recordarG(clave, valor) {
+  try { sessionStorage.setItem('dfpm-gantt-' + clave, valor); } catch (e) {}
+}
+function recordadoG(clave) {
+  try { return sessionStorage.getItem('dfpm-gantt-' + clave); } catch (e) { return null; }
+}
+function restaurarGantt() {
+  const pon = (id, clave) => {
+    const sel = document.getElementById(id), v = recordadoG(clave);
+    if (sel && v && [...sel.options].some(o => o.value === v)) sel.value = v;
+  };
+  pon('ganttCategoria', 'cat');
+  pon('ganttView', 'vista');
+  const z = parseInt(recordadoG('zoom'));
+  if ([50,75,100,125,150,175,200].includes(z)) {
+    zoomLevel = z;
+    document.getElementById('zoomVal').textContent = z + '%';
+  }
+  if (recordadoG('hitos') === '1') {
+    soloHitos = true;
+    document.getElementById('btnSoloHitos')?.classList.add('active');
+  }
+  const eje = recordadoG('eje');
+  if (eje) ejeActual = eje;   // buildEjePanel lo cambia al primero si ya no existe en la categoría
+}
+
 // ── Zoom ──
 function changeZoom(dir) {
   const steps = [50,75,100,125,150,175,200];
   const idx = steps.indexOf(zoomLevel);
   const newIdx = Math.max(0, Math.min(steps.length-1, idx + dir));
   zoomLevel = steps[newIdx];
+  recordarG('zoom', zoomLevel);
   document.getElementById('zoomVal').textContent = zoomLevel + '%';
   renderGantt();
 }
@@ -502,6 +530,7 @@ function changeZoom(dir) {
 // ── Toggle solo hitos ──
 function toggleSoloHitos() {
   soloHitos = !soloHitos;
+  recordarG('hitos', soloHitos ? '1' : '0');
   const btn = document.getElementById('btnSoloHitos');
   btn.classList.toggle('active', soloHitos);
   renderGantt();
@@ -520,6 +549,7 @@ async function init() {
   rawData  = acts  || [];
   ejesData = ejes  || [];
 
+  restaurarGantt();
   buildEjePanel();
 
   // Todo listo — ocultar loader y mostrar página
@@ -575,6 +605,7 @@ function buildEjePanel() {
 
 window.selectEje = function(nombre) {
   ejeActual = nombre;
+  recordarG('eje', nombre);
   buildEjePanel();
 };
 
@@ -846,8 +877,13 @@ function renderGantt() {
 }
 
 // Cambio de vista
-document.getElementById('ganttView').addEventListener('change', renderGantt);
-document.getElementById('ganttCategoria').addEventListener('change', () => {
+document.getElementById('ganttView').addEventListener('change', e => {
+  recordarG('vista', e.target.value);
+  renderGantt();
+});
+document.getElementById('ganttCategoria').addEventListener('change', e => {
+  recordarG('cat', e.target.value);
+  recordarG('eje', '');
   ejeActual = null;
   buildEjePanel();
 });

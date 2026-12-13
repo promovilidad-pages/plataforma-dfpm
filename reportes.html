@@ -903,7 +903,19 @@ window.addEventListener('DOMContentLoaded', async () => {
   // Aplicar modo solo-lectura si es usuario POI
   if (currentPerfil?.rol === 'poi') aplicarModoPoi();
 
+  // Recordar dónde estaba al recargar (filtro de categoría y pestaña)
+  const catGuardada = recordadoRep('cat');
+  const selCat = document.getElementById('filtroCat');
+  if (catGuardada && selCat && [...selCat.options].some(o => o.value === catGuardada)) {
+    selCat.value = catGuardada;
+    filtroCat = catGuardada;
+  }
   renderAll();
+  if (currentPerfil?.rol !== 'poi') {
+    const tabGuardada = recordadoRep('tab');
+    const btnTab = tabGuardada && document.querySelector(`.tab-btn[data-tab="${tabGuardada}"]`);
+    if (btnTab && !btnTab.classList.contains('active')) btnTab.click();
+  }
 
   // Todo listo — ocultar loader y mostrar página
   const loader = document.getElementById('appLoaderReportes');
@@ -961,9 +973,18 @@ function renderAll() {
   renderAlertas();
 }
 
+// ── Recordar pestaña y filtro al recargar (sessionStorage: solo esta pestaña del navegador) ──
+function recordarRep(clave, valor) {
+  try { sessionStorage.setItem('dfpm-reportes-' + clave, valor); } catch (e) {}
+}
+function recordadoRep(clave) {
+  try { return sessionStorage.getItem('dfpm-reportes-' + clave); } catch (e) { return null; }
+}
+
 // ── TAB NAVIGATION ──
 document.querySelectorAll('.tab-btn').forEach(btn => {
   btn.addEventListener('click', () => {
+    recordarRep('tab', btn.dataset.tab);
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
@@ -979,6 +1000,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 
 document.getElementById('filtroCat').addEventListener('change', e => {
   filtroCat = e.target.value;
+  recordarRep('cat', filtroCat);
   renderAll();
 });
 
