@@ -55,9 +55,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   bindNav();
   bindEvents();
+  restaurarCategoriaYEje();
   await loadActividades();
   await loadEquipoUsuarios();
   updateDateBadge();
+  restaurarVista();
 
   // Todo cargado — ocultar loader y mostrar app
   const loader = document.getElementById('appLoader');
@@ -137,6 +139,33 @@ function autocompletarComisionDesdeEquipo() {
   if (elVal) elVal.value = personas;
 }
 
+// ========= RECORDAR DÓNDE ESTABA (al recargar la página) =========
+// Se guarda en sessionStorage (solo esta pestaña del navegador): al actualizar vuelves a la
+// misma vista, categoría y eje. Si cierras la pestaña, la próxima vez empieza desde el inicio.
+const VISTAS_VALIDAS = ['actividades','miespacio','repositorio','gantt','usuarios','auditoria','manual'];
+function recordar(clave, valor) {
+  try { if (valor == null) sessionStorage.removeItem('dfpm-' + clave); else sessionStorage.setItem('dfpm-' + clave, valor); } catch (e) {}
+}
+function recordado(clave) {
+  try { return sessionStorage.getItem('dfpm-' + clave); } catch (e) { return null; }
+}
+function restaurarCategoriaYEje() {
+  const cat = recordado('categoria');
+  const tab = cat && [...document.querySelectorAll('.cat-tab')].find(t => t.dataset.cat === cat);
+  if (tab) {
+    categoriaSeleccionada = cat;
+    document.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t === tab));
+  }
+  const eje = recordado('eje');
+  if (eje) ejeSeleccionado = eje;   // renderList lo cambia al primero si ya no existe
+}
+function restaurarVista() {
+  const v = recordado('vista');
+  if (!v || v === 'actividades' || !VISTAS_VALIDAS.includes(v)) return;
+  if (v === 'usuarios' && currentPerfil?.rol !== 'admin') return;
+  try { switchView(v); } catch (e) { /* si falla, se queda en Ejes de Trabajo */ }
+}
+
 // ========= NAVEGACIÓN =========
 function bindNav() {
   document.querySelectorAll('.nav-item[data-view]').forEach(btn => {
@@ -146,6 +175,7 @@ function bindNav() {
 
 function switchView(view) {
   currentView = view;
+  recordar('vista', view);
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
   document.querySelector(`.nav-item[data-view="${view}"]`)?.classList.add('active');
 
@@ -725,6 +755,7 @@ function renderList() {
 
 window.selectEje = function(actName) {
   ejeSeleccionado = actName;
+  recordar('eje', actName);
   renderList();
 };
 
@@ -2231,6 +2262,8 @@ function bindEvents() {
     const tab = e.target.closest('.cat-tab');
     if (!tab) return;
     categoriaSeleccionada = tab.dataset.cat;
+    recordar('categoria', categoriaSeleccionada);
+    recordar('eje', null);
     document.querySelectorAll('.cat-tab').forEach(t => t.classList.remove('active'));
     tab.classList.add('active');
     ejeSeleccionado = null;

@@ -12,11 +12,17 @@
 (function () {
   'use strict';
 
+  // Recordar la pestaña (Mis ciudades / Notas / Agenda) al recargar la página
+  const TABS = ['ciudades', 'notas', 'agenda'];
+  let tabGuardada = null;
+  try { tabGuardada = sessionStorage.getItem('dfpm-miespacio-tab'); } catch (e) {}
+
   const st = {
-    tab: 'ciudades',
+    tab: TABS.includes(tabGuardada) ? tabGuardada : 'ciudades',
     usuario: null, rol: null,
     // ciudades
     ciudades: [], nombres: {}, filtro: '', soloLibres: false,
+    usuariosAsignables: [],   // solo admin: usuarios activos que pueden tener ciudades
     // notas
     notas: [], notasCargadas: false, edit: null,   // edit = { id|null, tipo, titulo, contenido, items[] }
     // agenda
@@ -75,6 +81,7 @@
 .me-btn.prim:hover{background:var(--primary-hover,#1765cc)}
 .me-btn.suave{color:var(--text-2,#5f6368)}
 .me-btn:disabled{opacity:.5;cursor:default}
+.me-sel{font-family:inherit;font-size:12.5px;color:var(--text,#202124);background:var(--surface,#fff);border:1px solid var(--line,#dadce0);border-radius:18px;padding:5px 10px;max-width:190px;cursor:pointer}
 .me-ico{border:none;background:none;color:var(--text-2,#5f6368);cursor:pointer;padding:5px 7px;border-radius:50%;font-size:13px;line-height:1}
 .me-ico:hover{background:var(--hover,#f1f3f4);color:var(--text,#202124)}
 .me-ico.on{color:var(--primary,#1a73e8)}
@@ -205,6 +212,7 @@
     st.edit = null;
     st.agEdit = null;
     st.tab = tab;
+    try { sessionStorage.setItem('dfpm-miespacio-tab', tab); } catch (e) {}
     render();
     try { await cargarTab(tab); } catch (err) { alert('No se pudo cargar: ' + (err.message || err)); }
     render();
@@ -242,6 +250,11 @@
       const { data: perfiles } = await sb.from('perfiles').select('id, nombre').in('id', ids);
       (perfiles || []).forEach(p => { st.nombres[p.id] = p.nombre; });
     }
+    if (st.rol === 'admin') {
+      const { data: us } = await sb.from('perfiles').select('id, nombre, rol')
+        .eq('activo', true).in('rol', ['admin', 'director', 'tecnico']).order('nombre');
+      st.usuariosAsignables = us || [];
+    }
   }
 
   function htmlCiudades() {
@@ -270,7 +283,17 @@
 
     const filas = visibles.map(c => {
       let estado, acc = '';
-      if (!c.responsable_id) {
+      if (esAdmin) {
+        // El admin asigna, reasigna o libera cualquier ciudad desde la lista
+        const opts = ['<option value="">— Libre —</option>'].concat(st.usuariosAsignables.map(u =>
+          `<option value="${u.id}" ${u.id === c.responsable_id ? 'selected' : ''}>${esc(u.nombre)}</option>`));
+        estado = !c.responsable_id ? '<span class="me-chip libre">Libre</span>'
+               : c.responsable_id === yo ? '<span class="me-chip mia">Tuya</span>'
+               : `<span class="me-chip otro" title="${esc(st.nombres[c.responsable_id] || '')}">${esc(st.nombres[c.responsable_id] || 'Sin nombre')}</span>`;
+        acc = `<select class="me-sel" data-reasignar="${c.id}" aria-label="Responsable de ${esc(c.ciudad)}">${opts.join('')}</select>` +
+              (c.responsable_id && c.responsable_id !== yo
+                ? `<button class="me-btn suave" data-acc="ayuda" data-id="${c.id}" title="Ver ayuda memoria"><i class="fa-solid fa-file-lines"></i></button>` : '');
+      } else if (!c.responsable_id) {
         estado = '<span class="me-chip libre">Libre</span>';
         acc = `<button class="me-btn" data-acc="tomar" data-id="${c.id}"><i class="fa-solid fa-plus"></i> Elegir</button>`;
       } else if (c.responsable_id === yo) {
@@ -278,9 +301,6 @@
       } else {
         const n = st.nombres[c.responsable_id] || 'otra persona';
         estado = `<span class="me-chip otro" title="Asignada a ${esc(n)}">Asignada a ${esc(n)}</span>`;
-      }
-      if (esAdmin && c.responsable_id && c.responsable_id !== yo) {
-        acc += `<button class="me-btn suave" data-acc="ayuda" data-id="${c.id}" title="Ver ayuda memoria"><i class="fa-solid fa-file-lines"></i></button>`;
       }
       return `<div class="me-fila">
           <span class="me-f-ciudad">${esc(c.ciudad)}<span class="me-f-muni">${esc(c.municipalidad)}</span></span>
@@ -308,7 +328,59 @@
           </div>
           ${visibles.length ? `<div class="me-lista">${filas}</div>` : '<div class="me-vacio">Ninguna ciudad coincide con la búsqueda.</div>'}
         </section>
+        ${esAdmin ? htmlAdminCiudades() : ''}
       </div>`;
+  }
+
+  // Solo admin: agregar una ciudad nueva a la lista oficial
+  function htmlAdminCiudades() {
+    return `
+      <section>
+        <div class="me-sec-tit"><h3>Agregar ciudad nueva</h3></div>
+        <div class="me-panel">
+          <p class="me-intro">Aparecerá en la lista de todos como <b>Libre</b>. Para asignarla, usa el selector de la lista de arriba.</p>
+          <div class="me-ag-form">
+            <div class="me-ag-dos">
+              <label>Ciudad *<input type="text" id="nuevaCiudad" maxlength="80" placeholder="Ej.: Jaén"/></label>
+              <label>Departamento *<input type="text" id="nuevaDpto" maxlength="80" placeholder="Ej.: Cajamarca"/></label>
+            </div>
+            <label>Municipalidad *<input type="text" id="nuevaMuni" maxlength="150" placeholder="Ej.: Municipalidad Provincial de Jaén"/></label>
+            <div class="me-ed-pie"><span></span>
+              <button class="me-btn prim" data-acc="ciudad-agregar"><i class="fa-solid fa-plus"></i> Agregar ciudad</button>
+            </div>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  async function reasignarCiudad(ciudadId, usuarioId) {
+    const c = st.ciudades.find(x => x.id === ciudadId);
+    if (!c) return;
+    const destino = usuarioId ? (st.usuariosAsignables.find(u => u.id === usuarioId)?.nombre || 'esa persona') : null;
+    const actual = c.responsable_id ? (st.nombres[c.responsable_id] || 'su responsable actual') : null;
+    const msg = destino
+      ? `¿Asignar ${c.ciudad} a ${destino}?${actual ? `\n\nDejará de ser de ${actual}. La ayuda memoria pasa con la ciudad.` : ''}`
+      : `¿Dejar ${c.ciudad} libre?\n\nSu ayuda memoria se conserva para quien la tome después.`;
+    if (!confirm(msg)) { render(); return; }
+    await conBloqueo(async () => {
+      const { error } = await sb.rpc('asignar_ciudad', { p_ciudad_id: ciudadId, p_usuario: usuarioId || null });
+      if (error) alert(error.message || 'No se pudo reasignar.');
+      await cargarCiudades();
+    });
+    render();
+  }
+
+  async function agregarCiudad() {
+    const val = id => (document.getElementById(id)?.value || '').trim().replace(/\s+/g, ' ');
+    const ciudad = val('nuevaCiudad'), dpto = val('nuevaDpto'), municipalidad = val('nuevaMuni');
+    if (!ciudad || !dpto || !municipalidad) { alert('Completa ciudad, departamento y municipalidad.'); return; }
+    if (st.ciudades.some(c => norm(c.ciudad) === norm(ciudad))) { alert(`Ya existe una ciudad llamada "${ciudad}".`); return; }
+    await conBloqueo(async () => {
+      const { error } = await sb.from('ciudades').insert({ ciudad, dpto, municipalidad });
+      if (error) { alert('No se pudo agregar: ' + error.message); return; }
+      await cargarCiudades();
+    });
+    render();
   }
 
   function enlazarCiudades() {
@@ -322,6 +394,9 @@
       b.focus(); b.setSelectionRange(pos, pos);
     });
     document.getElementById('meSoloLibres').addEventListener('change', e => { st.soloLibres = e.target.checked; render(); });
+    document.querySelectorAll('#miEspacioBody select[data-reasignar]').forEach(sel => {
+      sel.addEventListener('change', () => reasignarCiudad(Number(sel.dataset.reasignar), sel.value));
+    });
   }
 
   async function accionCiudad(tipo, id) {
@@ -830,6 +905,7 @@
         break;
       case 'ed-quitar':
         leerEditor(); st.edit.items.splice(Number(id), 1); render(); break;
+      case 'ciudad-agregar': agregarCiudad(); break;
       // Agenda
       case 'ag-dia':      irADia(id); break;
       case 'ag-ir':       irADia(id); break;
