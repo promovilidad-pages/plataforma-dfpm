@@ -19,10 +19,32 @@
     { titulo: 'Estado situacional actual',   tipo: 'lista', contenido: '' },
     { titulo: 'Próximo hito',                tipo: 'texto', contenido: '' },
   ];
+  // Modelo para la ayuda memoria de una ciudad (Mi espacio)
+  const MODELO_CIUDAD = [
+    { titulo: 'Datos de la municipalidad (autoridades y contactos)', tipo: 'lista', contenido: '' },
+    { titulo: 'Antecedentes',                                       tipo: 'lista', contenido: '' },
+    { titulo: 'Intervenciones / proyectos en curso',                tipo: 'lista', contenido: '' },
+    { titulo: 'Acuerdos y compromisos',                             tipo: 'lista', contenido: '' },
+    { titulo: 'Estado situacional actual',                          tipo: 'lista', contenido: '' },
+    { titulo: 'Próximos pasos',                                     tipo: 'lista', contenido: '' },
+  ];
   const DOCX_URL = 'https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js';
 
+  // modo 'eje': tabla ayudas_memoria (por eje_id) · modo 'ciudad': tabla ayudas_memoria_ciudad (por ciudad_id)
+  const MODOS = {
+    eje:    { tabla: 'ayudas_memoria',        clave: 'eje_id',
+              vacio: 'Este eje aún no tiene ayuda memoria.',
+              sinPermiso: 'Solo el administrador o quien creó el eje puede crearla.',
+              quienEdita: 'Solo el administrador o quien creó el eje puede editar.' },
+    ciudad: { tabla: 'ayudas_memoria_ciudad', clave: 'ciudad_id',
+              vacio: 'Esta ciudad aún no tiene ayuda memoria.',
+              sinPermiso: 'Solo el responsable de la ciudad o el administrador puede crearla.',
+              quienEdita: 'La ven y editan el responsable actual de la ciudad y el administrador. Si la ciudad pasa a otra persona, la ayuda memoria pasa con ella.' },
+  };
+
   const st = {
-    eje: null,          // { id, nombre, creado_por, url_ayuda }
+    modo: 'eje',
+    eje: null,          // { id, nombre, creado_por, url_ayuda }  (en modo ciudad: { id, nombre })
     registro: null,     // fila de ayudas_memoria o null
     secciones: [],      // copia de trabajo
     puedeEditar: false,
@@ -121,6 +143,7 @@
   async function abrir(nombreEje) {
     if (!nombreEje) return;
     asegurarDOM();
+    st.modo = 'eje';
     st.editando = false;
     document.getElementById('amSub').textContent = nombreEje;
     document.getElementById('amAcciones').innerHTML = botonCerrar();
@@ -146,6 +169,49 @@
       if (resAM.error) throw resAM.error;
       st.registro = resAM.data || null;
       st.puedeEditar = st.perfil?.rol === 'admin' || (user && st.eje.creado_por === user.id);
+      render();
+    } catch (err) {
+      document.getElementById('amBody').innerHTML =
+        `<div class="am-vacio"><p>No se pudo cargar la ayuda memoria.</p><p style="font-size:12px">${esc(err.message || err)}</p></div>`;
+    }
+  }
+
+  // Ayuda memoria de una ciudad (Mi espacio). La ve/edita el responsable actual y el admin.
+  async function abrirCiudad(ciudadId) {
+    if (!ciudadId) return;
+    asegurarDOM();
+    st.modo = 'ciudad';
+    st.editando = false;
+    document.getElementById('amSub').textContent = '';
+    document.getElementById('amAcciones').innerHTML = botonCerrar();
+    document.getElementById('amBody').innerHTML = '<div class="am-cargando"><i class="fa-solid fa-spinner fa-spin"></i> Cargando…</div>';
+    document.getElementById('amFoot').innerHTML = '';
+    document.getElementById('amOverlay').classList.add('abierto');
+    document.body.style.overflow = 'hidden';
+
+    try {
+      const { data: { user } } = await sb.auth.getUser();
+      st.usuario = user;
+      const [resPerfil, resCiudad] = await Promise.all([
+        sb.from('perfiles').select('nombre, rol').eq('id', user?.id).maybeSingle(),
+        sb.from('ciudades').select('id, ciudad, municipalidad, dpto, responsable_id').eq('id', ciudadId).maybeSingle(),
+      ]);
+      st.perfil = resPerfil.data || null;
+      const c = resCiudad.data;
+      if (!c) {
+        document.getElementById('amBody').innerHTML = '<div class="am-vacio"><p>No se encontró la ciudad.</p></div>';
+        return;
+      }
+      st.eje = { id: c.id, nombre: `${c.ciudad} — ${c.municipalidad}` };
+      document.getElementById('amSub').textContent = `${c.ciudad} · ${c.dpto}`;
+      st.puedeEditar = st.perfil?.rol === 'admin' || (user && c.responsable_id === user.id);
+      if (!st.puedeEditar) {
+        document.getElementById('amBody').innerHTML = '<div class="am-vacio"><p>Solo el responsable de esta ciudad o el administrador pueden ver su ayuda memoria.</p></div>';
+        return;
+      }
+      const resAM = await sb.from('ayudas_memoria_ciudad').select('*').eq('ciudad_id', c.id).maybeSingle();
+      if (resAM.error) throw resAM.error;
+      st.registro = resAM.data || null;
       render();
     } catch (err) {
       document.getElementById('amBody').innerHTML =
@@ -190,10 +256,10 @@
     const body = document.getElementById('amBody');
     if (!st.registro) {
       body.innerHTML = `<div class="am-vacio">
-        <p>Este eje aún no tiene ayuda memoria.</p>
+        <p>${MODOS[st.modo].vacio}</p>
         ${st.puedeEditar
           ? `<button class="am-btn prim" onclick="AyudaMemoria._crear()"><i class="fa-solid fa-plus"></i> Crear con el modelo</button>`
-          : `<p style="font-size:12px">Solo el administrador o quien creó el eje puede crearla.</p>`}
+          : `<p style="font-size:12px">${MODOS[st.modo].sinPermiso}</p>`}
       </div>`;
     } else {
       body.innerHTML = tablaHTML(st.registro.secciones || [], st.eje.nombre);
@@ -241,7 +307,7 @@
       sel.addEventListener('change', () => { leerEditor(); renderEditor(); }));
 
     document.getElementById('amFoot').innerHTML = `
-      <span>Solo el administrador o quien creó el eje puede editar.</span>
+      <span>${MODOS[st.modo].quienEdita}</span>
       <span class="am-acciones">
         <button class="am-btn" onclick="AyudaMemoria._cancelar()">Cancelar</button>
         <button class="am-btn prim" id="amBtnGuardar" onclick="AyudaMemoria._guardar()"><i class="fa-solid fa-floppy-disk"></i> Guardar</button>
@@ -257,7 +323,7 @@
   }
 
   function editar() { st.secciones = clonar(st.registro?.secciones || []); st.editando = true; render(); }
-  function crear()  { st.secciones = clonar(MODELO); st.editando = true; render(); }
+  function crear()  { st.secciones = clonar(st.modo === 'ciudad' ? MODELO_CIUDAD : MODELO); st.editando = true; render(); }
   function cancelar() {
     if (!confirm('¿Descartar los cambios?')) return;
     st.editando = false; render();
@@ -300,9 +366,10 @@
       actualizado_por_nombre: st.perfil?.nombre || st.usuario?.email || null,
       updated_at: new Date().toISOString(),
     };
+    const { tabla, clave } = MODOS[st.modo];
     const q = st.registro
-      ? sb.from('ayudas_memoria').update(datos).eq('id', st.registro.id).select().single()
-      : sb.from('ayudas_memoria').insert({ ...datos, eje_id: st.eje.id }).select().single();
+      ? sb.from(tabla).update(datos).eq('id', st.registro.id).select().single()
+      : sb.from(tabla).insert({ ...datos, [clave]: st.eje.id }).select().single();
     const { data, error } = await q;
 
     if (error) {
@@ -437,7 +504,7 @@ ${(st.registro.secciones || []).map(s => `<tr><td class="k">${esc(s.titulo)}</td
   }
 
   window.AyudaMemoria = {
-    abrir, cerrar,
+    abrir, abrirCiudad, cerrar,
     _editar: editar, _crear: crear, _cancelar: cancelar, _guardar: guardar,
     _agregar: agregar, _quitar: quitar, _mover: mover,
     _pdf: pdf, _word: word,

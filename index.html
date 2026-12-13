@@ -67,6 +67,9 @@
       <button class="nav-item active" data-view="actividades">
         <span class="nav-icon"><i class="fa-solid fa-list-check"></i></span> Ejes de Trabajo
       </button>
+      <button class="nav-item" data-view="miespacio">
+        <span class="nav-icon"><i class="fa-solid fa-user-pen"></i></span> Mi espacio
+      </button>
       <button class="nav-item" data-view="repositorio">
         <span class="nav-icon"><i class="fa-solid fa-folder-open"></i></span> Repositorio
       </button>
@@ -150,6 +153,14 @@
           <span class="count-badge" id="countBadge">Cargando...</span>
         </div>
         <div id="list"></div>
+      </div>
+    </div>
+
+    <!-- VISTA: MI ESPACIO (personal; mi-espacio.js) -->
+    <div id="viewMiespacio" class="hidden">
+      <div class="content-feed">
+        <div class="feed-header"><span>Mi espacio</span></div>
+        <div id="miEspacioBody"></div>
       </div>
     </div>
 
@@ -1101,6 +1112,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
 <script src="saludo.js"></script>
 <script src="app.js"></script>
 <script src="ayuda-memoria.js"></script>
+<script src="mi-espacio.js"></script>
 <div class="nav-scrim" id="navScrim"></div>
 <script>
   // Mostrar / ocultar la barra lateral (independiente de app.js)

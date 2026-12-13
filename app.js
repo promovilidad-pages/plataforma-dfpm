@@ -149,18 +149,19 @@ function switchView(view) {
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
   document.querySelector(`.nav-item[data-view="${view}"]`)?.classList.add('active');
 
-  const views = ['actividades','repositorio','gantt','usuarios','auditoria','manual'];
+  const views = ['actividades','miespacio','repositorio','gantt','usuarios','auditoria','manual'];
   views.forEach(v => {
     const el = document.getElementById('view' + v.charAt(0).toUpperCase() + v.slice(1));
     if (el) el.classList.toggle('hidden', v !== view);
   });
 
-  const titles = { actividades: 'Ejes de Trabajo', repositorio: 'Repositorio de Documentos', gantt: 'Cronograma', usuarios: 'Gestión de Usuarios', auditoria: 'Auditoría', manual: 'Manual de uso' };
+  const titles = { actividades: 'Ejes de Trabajo', miespacio: 'Mi espacio', repositorio: 'Repositorio de Documentos', gantt: 'Cronograma', usuarios: 'Gestión de Usuarios', auditoria: 'Auditoría', manual: 'Manual de uso' };
   document.getElementById('viewTitle').textContent = titles[view] || '';
 
   const filters = document.getElementById('sidebarFilters');
   filters.style.display = view === 'actividades' ? 'block' : 'none';
 
+  if (view === 'miespacio' && window.MiEspacio) MiEspacio.cargar();
   if (view === 'repositorio') loadRepositorio();
   if (view === 'gantt')       initGanttView();
   if (view === 'usuarios')    loadUsuarios();
