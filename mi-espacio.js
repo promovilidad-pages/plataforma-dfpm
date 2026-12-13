@@ -19,8 +19,30 @@
     ciudades: [], nombres: {}, filtro: '', soloLibres: false,
     // notas
     notas: [], notasCargadas: false, edit: null,   // edit = { id|null, tipo, titulo, contenido, items[] }
+    // agenda
+    agMes: null,         // Date: día 1 del mes que se ve
+    agDia: null,         // 'YYYY-MM-DD' seleccionado
+    agEntradas: [],      // entradas del rango visible del calendario
+    agProximos: [],      // próximas (desde mañana)
+    agCargada: false,
+    agEdit: null,        // { id|null, fecha, hora, titulo, lugar, notas }
     ocupado: false,
   };
+
+  // Fechas en hora local (sin pasar por UTC)
+  const pad = n => String(n).padStart(2, '0');
+  const isoLocal = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const hoyISO = () => isoLocal(new Date());
+  const desdeISO = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  const DIAS_CORTOS = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+  const fmtDiaLargo = s => {
+    const d = desdeISO(s);
+    const t = d.toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  };
+  const fmtHora = h => h ? h.slice(0, 5) : '';
+  const esEnlace = s => /^https?:\/\//i.test(String(s || '').trim());
 
   const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -95,6 +117,56 @@
 .me-ed-item input[type=text]{padding:6px 9px;font-size:13.5px}
 .me-ed-pie{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
 .me-ed-ayuda{font-size:12px;color:var(--text-2,#5f6368)}
+/* Agenda */
+.me-ag{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
+.me-cal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.me-cal-mes{font-family:var(--serif,Georgia,serif);font-size:20px;font-weight:500;color:var(--text,#202124)}
+.me-cal-nav{display:flex;gap:6px;align-items:center}
+.me-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line,#dadce0);border-radius:12px;overflow:hidden;background:var(--surface,#fff)}
+.me-cal-dsem{font-size:11.5px;font-weight:600;color:var(--text-2,#5f6368);text-align:center;padding:8px 0;border-bottom:1px solid var(--line,#dadce0);text-transform:uppercase;letter-spacing:.04em}
+.me-cal-dia{min-height:92px;padding:5px 6px;border-right:1px solid var(--line,#dadce0);border-bottom:1px solid var(--line,#dadce0);cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0;background:none;text-align:left;font-family:inherit;color:inherit}
+.me-cal-dia:nth-child(7n){border-right:none}
+.me-cal-dia:hover{background:var(--hover,#f1f3f4)}
+.me-cal-dia.fuera{opacity:.45}
+.me-cal-dia.sel{background:var(--primary-soft,#e8f0fe);box-shadow:inset 0 0 0 2px var(--primary,#1a73e8)}
+.me-cal-num{font-size:12.5px;font-weight:600;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;color:var(--text,#202124)}
+.me-cal-dia.hoy .me-cal-num{background:var(--primary,#1a73e8);color:var(--on-primary,#fff)}
+.me-cal-ev{font-size:11.5px;line-height:1.3;padding:1px 5px;border-radius:4px;background:var(--primary-soft,#e8f0fe);color:var(--primary-ink,#1967d2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me-cal-ev.hecho{background:var(--hover,#f1f3f4);color:var(--text-3,#80868b);text-decoration:line-through}
+.me-cal-ev.vencido{background:transparent;color:var(--bad,#c5221f);box-shadow:inset 0 0 0 1px var(--bad,#c5221f)}
+.me-cal-mas{font-size:11px;color:var(--text-2,#5f6368);padding-left:3px}
+.me-panel{border:1px solid var(--line,#dadce0);border-radius:12px;padding:14px 16px;background:var(--surface,#fff);display:flex;flex-direction:column;gap:12px}
+.me-panel-tit{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.me-panel-tit h4{margin:0;font-family:var(--serif,Georgia,serif);font-size:17px;font-weight:500;color:var(--text,#202124)}
+.me-ev{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line,#dadce0)}
+.me-ev:first-child{border-top:none}
+.me-ev input[type=checkbox]{margin-top:3px;accent-color:var(--primary,#1a73e8);cursor:pointer}
+.me-ev-cuerpo{flex:1;min-width:0}
+.me-ev-tit{font-size:14px;font-weight:600;color:var(--text,#202124);word-break:break-word}
+.me-ev.hecho .me-ev-tit{text-decoration:line-through;color:var(--text-2,#5f6368)}
+.me-ev-meta{font-size:12.5px;color:var(--text-2,#5f6368);margin-top:2px;display:flex;flex-direction:column;gap:2px;word-break:break-word}
+.me-ev-meta a{color:var(--primary-ink,#1967d2)}
+.me-ev-notas{font-size:12.5px;color:var(--text,#202124);white-space:pre-wrap;margin-top:4px;word-break:break-word}
+.me-ev-acc{display:flex;gap:2px}
+.me-ev-pend{font-size:11px;font-weight:600;color:var(--bad,#c5221f)}
+.me-ag-form{display:flex;flex-direction:column;gap:8px}
+.me-ag-form label{font-size:12px;color:var(--text-2,#5f6368);display:flex;flex-direction:column;gap:3px}
+.me-ag-form input,.me-ag-form textarea{font-family:inherit;font-size:13.5px;color:var(--text,#202124);background:var(--surface,#fff);border:1px solid var(--line,#dadce0);border-radius:8px;padding:7px 9px;box-sizing:border-box;width:100%}
+.me-ag-form textarea{min-height:70px;resize:vertical}
+.me-ag-dos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.me-prox{display:flex;gap:10px;font-size:13px;padding:5px 0;cursor:pointer;border-radius:6px}
+.me-prox:hover{background:var(--hover,#f1f3f4)}
+.me-prox-f{flex:0 0 74px;color:var(--text-2,#5f6368);font-size:12px;padding-top:1px}
+.me-prox-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text,#202124)}
+.me-sub-tit{font-size:12px;font-weight:600;color:var(--text-2,#5f6368);text-transform:uppercase;letter-spacing:.05em;margin:0}
+.nav-item .me-aviso-hoy{margin-left:auto;background:var(--primary,#1a73e8);color:var(--on-primary,#fff);font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+.nav-item .me-aviso-hoy[hidden]{display:none}
+@media (max-width:1000px){.me-ag{grid-template-columns:1fr}}
+@media (max-width:700px){
+  .me-cal-dia{min-height:58px;padding:3px}
+  .me-cal-ev{font-size:0;height:6px;padding:0;border-radius:3px}
+  .me-cal-mas{font-size:10px}
+}
 @media (max-width:700px){
   .me-wrap{padding:14px}.me-tabs{padding:6px 10px 0}
   .me-fila{grid-template-columns:1fr auto;grid-template-areas:"c a" "d a" "e a"}
@@ -120,7 +192,7 @@
       st.usuario = user;
       const { data: perfil } = await sb.from('perfiles').select('rol').eq('id', user?.id).maybeSingle();
       st.rol = perfil?.rol || null;
-      if (st.tab === 'notas') await cargarNotas(); else await cargarCiudades();
+      await cargarTab(st.tab);
       render();
     } catch (err) {
       el.innerHTML = `<div class="me-vacio">No se pudo cargar Mi espacio.<br><small>${esc(err.message || err)}</small></div>`;
@@ -129,14 +201,19 @@
 
   async function cambiarTab(tab) {
     if (tab === st.tab) return;
-    if (st.edit && !confirm('Hay una nota sin guardar. ¿Salir sin guardar?')) return;
+    if ((st.edit || st.agEdit) && !confirm('Hay cambios sin guardar. ¿Salir sin guardar?')) return;
     st.edit = null;
+    st.agEdit = null;
     st.tab = tab;
     render();
-    try {
-      if (tab === 'notas') await cargarNotas(); else await cargarCiudades();
-    } catch (err) { alert('No se pudo cargar: ' + (err.message || err)); }
+    try { await cargarTab(tab); } catch (err) { alert('No se pudo cargar: ' + (err.message || err)); }
     render();
+  }
+
+  function cargarTab(tab) {
+    if (tab === 'notas')  return cargarNotas();
+    if (tab === 'agenda') return cargarAgenda();
+    return cargarCiudades();
   }
 
   function render() {
@@ -146,9 +223,11 @@
       <div class="me-tabs" role="tablist">
         <button class="me-tab ${st.tab === 'ciudades' ? 'activa' : ''}" data-acc="tab" data-id="ciudades" role="tab"><i class="fa-solid fa-city"></i> Mis ciudades</button>
         <button class="me-tab ${st.tab === 'notas' ? 'activa' : ''}" data-acc="tab" data-id="notas" role="tab"><i class="fa-solid fa-note-sticky"></i> Notas</button>
+        <button class="me-tab ${st.tab === 'agenda' ? 'activa' : ''}" data-acc="tab" data-id="agenda" role="tab"><i class="fa-solid fa-calendar-days"></i> Agenda</button>
       </div>`;
-    el.innerHTML = tabs + (st.tab === 'notas' ? htmlNotas() : htmlCiudades());
-    if (st.tab === 'notas') enlazarNotas(); else enlazarCiudades();
+    if (st.tab === 'notas')       { el.innerHTML = tabs + htmlNotas();    enlazarNotas(); }
+    else if (st.tab === 'agenda') { el.innerHTML = tabs + htmlAgenda();   enlazarAgenda(); }
+    else                          { el.innerHTML = tabs + htmlCiudades(); enlazarCiudades(); }
   }
 
   // ───────────── Ciudades ─────────────
@@ -458,6 +537,269 @@
     if (error) { alert('No se pudo guardar el cambio: ' + error.message); await cargarNotas(); render(); }
   }
 
+  // ───────────── Agenda ─────────────
+  // Rango visible: 6 semanas, de lunes a domingo, que cubren el mes
+  function rangoCalendario() {
+    const ini = new Date(st.agMes);
+    ini.setDate(1 - ((ini.getDay() + 6) % 7));   // lunes anterior (o el mismo día 1)
+    const fin = new Date(ini);
+    fin.setDate(ini.getDate() + 41);
+    return { ini, fin };
+  }
+
+  async function cargarAgenda() {
+    if (!st.agMes) { const h = new Date(); st.agMes = new Date(h.getFullYear(), h.getMonth(), 1); }
+    if (!st.agDia) st.agDia = hoyISO();
+    const { ini, fin } = rangoCalendario();
+    const manana = new Date(); manana.setDate(manana.getDate() + 1);
+    const [resMes, resProx] = await Promise.all([
+      sb.from('agenda').select('*').gte('fecha', isoLocal(ini)).lte('fecha', isoLocal(fin))
+        .order('fecha').order('hora', { ascending: true, nullsFirst: true }),
+      sb.from('agenda').select('id, titulo, fecha, hora').gte('fecha', isoLocal(manana)).eq('hecho', false)
+        .order('fecha').order('hora', { ascending: true, nullsFirst: true }).limit(6),
+    ]);
+    if (resMes.error) throw resMes.error;
+    if (resProx.error) throw resProx.error;
+    st.agEntradas = resMes.data || [];
+    st.agProximos = resProx.data || [];
+    st.agCargada = true;
+    actualizarAviso();
+  }
+
+  const entradasDe = dia => st.agEntradas.filter(e => e.fecha === dia);
+
+  function htmlAgenda() {
+    if (!st.agCargada) return '<div class="me-cargando"><i class="fa-solid fa-spinner fa-spin"></i> Cargando…</div>';
+    const hoy = hoyISO();
+    const { ini } = rangoCalendario();
+    const mes = st.agMes.getMonth();
+
+    let celdas = DIAS_CORTOS.map(d => `<div class="me-cal-dsem">${d}</div>`).join('');
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(ini); d.setDate(ini.getDate() + i);
+      const iso = isoLocal(d);
+      const evs = entradasDe(iso);
+      const max = 3;
+      const chips = evs.slice(0, max).map(e => {
+        const cls = e.hecho ? 'hecho' : (iso < hoy ? 'vencido' : '');
+        return `<span class="me-cal-ev ${cls}" title="${esc((fmtHora(e.hora) ? fmtHora(e.hora) + ' ' : '') + e.titulo)}">${e.hora ? esc(fmtHora(e.hora)) + ' ' : ''}${esc(e.titulo)}</span>`;
+      }).join('');
+      const clases = ['me-cal-dia', d.getMonth() !== mes ? 'fuera' : '', iso === hoy ? 'hoy' : '', iso === st.agDia ? 'sel' : ''].join(' ');
+      celdas += `<button type="button" class="${clases}" data-acc="ag-dia" data-id="${iso}" aria-label="${esc(fmtDiaLargo(iso))}${evs.length ? ', ' + evs.length + ' entradas' : ''}">
+          <span class="me-cal-num">${d.getDate()}</span>${chips}${evs.length > max ? `<span class="me-cal-mas">+${evs.length - max} más</span>` : ''}
+        </button>`;
+    }
+
+    return `
+      <div class="me-wrap">
+        <p class="me-intro"><i class="fa-solid fa-lock"></i> Tu agenda personal: reuniones, Meet, recordatorios o cualquier mensaje. Solo tú la ves.</p>
+        <div class="me-ag">
+          <div>
+            <div class="me-cal-head">
+              <span class="me-cal-mes">${MESES[mes].charAt(0).toUpperCase() + MESES[mes].slice(1)} ${st.agMes.getFullYear()}</span>
+              <span class="me-cal-nav">
+                <button class="me-btn suave" data-acc="ag-hoy">Hoy</button>
+                <button class="me-ico" data-acc="ag-mes" data-id="-1" title="Mes anterior" aria-label="Mes anterior"><i class="fa-solid fa-chevron-left"></i></button>
+                <button class="me-ico" data-acc="ag-mes" data-id="1" title="Mes siguiente" aria-label="Mes siguiente"><i class="fa-solid fa-chevron-right"></i></button>
+              </span>
+            </div>
+            <div class="me-cal">${celdas}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:14px">
+            ${htmlPanelDia()}
+            ${htmlProximos()}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function htmlPanelDia() {
+    const dia = st.agDia;
+    if (st.agEdit) {
+      const e = st.agEdit;
+      return `
+        <div class="me-panel">
+          <div class="me-panel-tit"><h4>${e.id ? 'Editar entrada' : 'Nueva entrada'}</h4></div>
+          <div class="me-ag-form">
+            <label>Título *<input type="text" id="agTitulo" value="${esc(e.titulo)}" maxlength="150" placeholder="Ej.: Reunión con la municipalidad"/></label>
+            <div class="me-ag-dos">
+              <label>Fecha *<input type="date" id="agFecha" value="${esc(e.fecha)}"/></label>
+              <label>Hora<input type="time" id="agHora" value="${esc(fmtHora(e.hora))}"/></label>
+            </div>
+            <label>Lugar o enlace (Meet, Zoom…)<input type="text" id="agLugar" value="${esc(e.lugar)}" placeholder="Ej.: https://meet.google.com/… o Sala 3"/></label>
+            <label>Mensaje o nota<textarea id="agNotas" placeholder="Lo que quieras recordar">${esc(e.notas)}</textarea></label>
+            <div class="me-ed-pie">
+              <span></span>
+              <span style="display:flex;gap:8px">
+                <button class="me-btn" data-acc="ag-cancelar">Cancelar</button>
+                <button class="me-btn prim" data-acc="ag-guardar"><i class="fa-solid fa-floppy-disk"></i> Guardar</button>
+              </span>
+            </div>
+          </div>
+        </div>`;
+    }
+    const hoy = hoyISO();
+    const evs = entradasDe(dia);
+    const lista = evs.length ? evs.map(e => {
+      const lugar = e.lugar
+        ? (esEnlace(e.lugar)
+            ? `<span><i class="fa-solid fa-link"></i> <a href="${esc(e.lugar.trim())}" target="_blank" rel="noopener noreferrer">${esc(e.lugar.trim().replace(/^https?:\/\//i, '').slice(0, 45))}</a></span>`
+            : `<span><i class="fa-solid fa-location-dot"></i> ${esc(e.lugar)}</span>`)
+        : '';
+      return `
+        <div class="me-ev ${e.hecho ? 'hecho' : ''}">
+          <input type="checkbox" data-ag-hecho="${e.id}" ${e.hecho ? 'checked' : ''} title="Marcar como hecho"/>
+          <div class="me-ev-cuerpo">
+            <div class="me-ev-tit">${esc(e.titulo)}</div>
+            <div class="me-ev-meta">
+              <span><i class="fa-regular fa-clock"></i> ${e.hora ? esc(fmtHora(e.hora)) : 'Sin hora'}${!e.hecho && dia < hoy ? ' · <span class="me-ev-pend">Pendiente</span>' : ''}</span>
+              ${lugar}
+            </div>
+            ${e.notas ? `<div class="me-ev-notas">${esc(e.notas)}</div>` : ''}
+          </div>
+          <div class="me-ev-acc">
+            <button class="me-ico" data-acc="ag-editar" data-id="${e.id}" title="Editar"><i class="fa-solid fa-pen"></i></button>
+            <button class="me-ico del" data-acc="ag-borrar" data-id="${e.id}" title="Borrar"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        </div>`;
+    }).join('') : '<div class="me-ed-ayuda">Nada para este día.</div>';
+    return `
+      <div class="me-panel">
+        <div class="me-panel-tit">
+          <h4>${dia === hoy ? 'Hoy · ' : ''}${esc(fmtDiaLargo(dia))}</h4>
+          <button class="me-btn prim" data-acc="ag-nueva"><i class="fa-solid fa-plus"></i> Agregar</button>
+        </div>
+        <div>${lista}</div>
+      </div>`;
+  }
+
+  function htmlProximos() {
+    if (!st.agProximos.length) return '';
+    return `
+      <div class="me-panel">
+        <p class="me-sub-tit">Próximos</p>
+        <div>${st.agProximos.map(e => {
+          const d = desdeISO(e.fecha);
+          const f = d.toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' });
+          return `<div class="me-prox" data-acc="ag-ir" data-id="${e.fecha}">
+              <span class="me-prox-f">${esc(f)}</span>
+              <span class="me-prox-t">${e.hora ? esc(fmtHora(e.hora)) + ' · ' : ''}${esc(e.titulo)}</span>
+            </div>`;
+        }).join('')}</div>
+      </div>`;
+  }
+
+  function enlazarAgenda() {
+    document.querySelectorAll('#miEspacioBody input[data-ag-hecho]').forEach(chk => {
+      chk.addEventListener('change', () => marcarEntrada(Number(chk.dataset.agHecho), chk.checked));
+    });
+  }
+
+  async function irAMes(delta) {
+    st.agMes = new Date(st.agMes.getFullYear(), st.agMes.getMonth() + delta, 1);
+    await recargarAgenda();
+  }
+
+  async function irADia(iso) {
+    if (st.agEdit && !confirm('Hay una entrada sin guardar. ¿Descartarla?')) return;
+    st.agEdit = null;
+    st.agDia = iso;
+    const d = desdeISO(iso);
+    const cambiaMes = d.getMonth() !== st.agMes.getMonth() || d.getFullYear() !== st.agMes.getFullYear();
+    if (cambiaMes) { st.agMes = new Date(d.getFullYear(), d.getMonth(), 1); await recargarAgenda(); }
+    else render();
+  }
+
+  async function recargarAgenda() {
+    try { await cargarAgenda(); } catch (err) { alert('No se pudo cargar la agenda: ' + (err.message || err)); }
+    render();
+  }
+
+  function nuevaEntrada() {
+    st.agEdit = { id: null, fecha: st.agDia, hora: '', titulo: '', lugar: '', notas: '' };
+    render();
+    document.getElementById('agTitulo')?.focus();
+  }
+
+  function editarEntrada(id) {
+    const e = st.agEntradas.find(x => x.id === id);
+    if (!e) return;
+    st.agEdit = { id: e.id, fecha: e.fecha, hora: e.hora || '', titulo: e.titulo || '', lugar: e.lugar || '', notas: e.notas || '' };
+    render();
+    document.getElementById('agTitulo')?.focus();
+  }
+
+  async function guardarEntrada() {
+    const val = id => (document.getElementById(id)?.value || '').trim();
+    const datos = {
+      titulo: val('agTitulo'),
+      fecha:  val('agFecha'),
+      hora:   val('agHora') || null,
+      lugar:  val('agLugar') || null,
+      notas:  (document.getElementById('agNotas')?.value || '').replace(/\s+$/, '') || null,
+    };
+    if (!datos.titulo) { alert('Escribe un título.'); document.getElementById('agTitulo')?.focus(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha)) { alert('Elige una fecha.'); return; }
+    const id = st.agEdit.id;
+    await conBloqueo(async () => {
+      const { error } = id
+        ? await sb.from('agenda').update(datos).eq('id', id)
+        : await sb.from('agenda').insert(datos);
+      if (error) { alert('No se pudo guardar: ' + error.message); return; }
+      st.agEdit = null;
+      st.agDia = datos.fecha;
+      st.agMes = new Date(desdeISO(datos.fecha).getFullYear(), desdeISO(datos.fecha).getMonth(), 1);
+      await cargarAgenda();
+    });
+    render();
+  }
+
+  async function borrarEntrada(id) {
+    const e = st.agEntradas.find(x => x.id === id);
+    if (!e || !confirm(`¿Borrar "${e.titulo}"? No se puede deshacer.`)) return;
+    await conBloqueo(async () => {
+      const { error } = await sb.from('agenda').delete().eq('id', id);
+      if (error) { alert('No se pudo borrar: ' + error.message); return; }
+      await cargarAgenda();
+    });
+    render();
+  }
+
+  async function marcarEntrada(id, hecho) {
+    const e = st.agEntradas.find(x => x.id === id);
+    if (!e) return;
+    e.hecho = hecho;       // se ve al instante
+    render();
+    const { error } = await sb.from('agenda').update({ hecho }).eq('id', id);
+    if (error) alert('No se pudo guardar el cambio: ' + error.message);
+    await recargarAgenda();
+  }
+
+  // Número junto a "Mi espacio" en el menú: entradas de hoy sin marcar como hechas
+  async function actualizarAviso() {
+    const el = document.getElementById('meAvisoHoy');
+    if (!el || typeof sb === 'undefined') return;
+    inyectarEstilos();
+    try {
+      const { count, error } = await sb.from('agenda')
+        .select('id', { count: 'exact', head: true }).eq('fecha', hoyISO()).eq('hecho', false);
+      if (error) throw error;
+      el.textContent = count || '';
+      el.hidden = !count;
+      el.title = count ? `Hoy tienes ${count} ${count === 1 ? 'entrada' : 'entradas'} en tu agenda` : '';
+    } catch (e) { el.hidden = true; }
+  }
+
+  // Al abrir la plataforma, calcular el aviso de hoy (sin bloquear nada)
+  window.addEventListener('load', () => {
+    setTimeout(async () => {
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        if (session) actualizarAviso();
+      } catch (e) { /* aviso opcional */ }
+    }, 800);
+  });
+
   // ───────────── Utilidades ─────────────
   async function conBloqueo(fn) {
     if (st.ocupado) return;
@@ -488,6 +830,18 @@
         break;
       case 'ed-quitar':
         leerEditor(); st.edit.items.splice(Number(id), 1); render(); break;
+      // Agenda
+      case 'ag-dia':      irADia(id); break;
+      case 'ag-ir':       irADia(id); break;
+      case 'ag-hoy':      irADia(hoyISO()); break;
+      case 'ag-mes':
+        if (st.agEdit && !confirm('Hay una entrada sin guardar. ¿Descartarla?')) break;
+        st.agEdit = null; irAMes(Number(id)); break;
+      case 'ag-nueva':    nuevaEntrada(); break;
+      case 'ag-editar':   editarEntrada(Number(id)); break;
+      case 'ag-borrar':   borrarEntrada(Number(id)); break;
+      case 'ag-guardar':  guardarEntrada(); break;
+      case 'ag-cancelar': st.agEdit = null; render(); break;
     }
   });
 
