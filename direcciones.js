@@ -1,13 +1,13 @@
 /* =============================================
    PLATAFORMA DFPM — Direcciones (DFPM / DGI)
    Lo usan index.html, reportes.html y gantt.html. Hace dos cosas:
-   1) Selector DFPM / DGI / Todas: qué dirección se está mirando.
+   1) Selector DFPM / DGI / Ambas: qué dirección se está mirando.
    2) Reglas para mostrar u ocultar botones según rol + dirección.
    OJO: el candado real está en Supabase (supabase/direcciones.sql). Esto solo evita
    mostrar botones que la base igual rechazaría.
    ============================================= */
 (function () {
-  const OPCIONES = [['DFPM', 'DFPM'], ['DGI', 'DGI'], ['', 'Todas']];
+  const OPCIONES = [['DFPM', 'DFPM'], ['DGI', 'DGI'], ['', 'Ambas']];
   const CLAVE = 'dfpm-direccion';   // sessionStorage: se recuerda solo en esta pestaña
   let perfil = null, actual = '', grupo = null, alCambiar = null;
 

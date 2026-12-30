@@ -467,7 +467,7 @@ async function loadActividades() {
   aplicarDireccion();
 }
 
-// ========= DIRECCIÓN (DFPM / DGI / Todas) =========
+// ========= DIRECCIÓN (DFPM / DGI / Ambas) =========
 function aplicarDireccion() {
   ({ ejes: ejesData, acts: rawData } = Dir.filtrar(todosEjes, todasActs));
   populateSelects();
