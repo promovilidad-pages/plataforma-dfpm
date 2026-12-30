@@ -8,7 +8,10 @@
   // Supuestos por confirmar con el equipo
   const DIAS_DEMORA   = 10;  // días calendario en una misma oficina para marcarlo "Demorado"
   const DIAS_REVISION = 7;   // días sin mirar el STD para avisar que toca revisarlo
-  const DIAS_AVISO    = 60;  // días antes del vencimiento para marcar un convenio "Por vencer"
+  const DIAS_AVISO    = 90;  // días antes del vencimiento para marcar un convenio "Por vencer"
+  // Convenios con ciudades: los publica el Observatorio Nacional de Movilidad desde el Google Sheet (solo lectura)
+  const OBS_URL = 'https://script.google.com/macros/s/AKfycbxGtEY-WPxG5DE4C-7eaRnrIZmG6vi0y7Xd0uxmjTgpNDIGllnisiQ4Er01yEuG4Rzn/exec?tipo=indicadores';
+  const OBS_COPIA = 'dfpm-convenios-ciudades';
   const ETAPAS = ['Reunión con la entidad', 'Presentación (PPT)', 'Elaboración del proyecto', 'Coordinación con Legal', 'Revisión de la entidad', 'Firma'];
 
   const ORIGENES   = ['Externa', 'Interna'];
@@ -17,7 +20,7 @@
   const TIPOS_CONV = ['Municipalidad', 'Universidad', 'Cooperante', 'Entidad pública', 'Otro'];
   const TABLAS = ['documentos_std', 'documentos_pases', 'convenios', 'convenios_avances', 'ciudades'];
 
-  const st = { tab: 'docs', dir: '', docs: [], pases: [], conv: [], avances: [], ciudades: [], estado: '', q: '', actual: null, pase: null, imp: [] };
+  const st = { tab: 'docs', dir: '', docs: [], pases: [], conv: [], avances: [], ciudades: [], estado: '', q: '', actual: null, pase: null, obs: null, obsError: '' };
   const $ = id => document.getElementById(id);
   const e = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -51,8 +54,8 @@
     const ult = pases[pases.length - 1];
     return { ...c, faltan, enProceso, estado, comp, hechos: comp.filter(x => x.hecho).length, pases, etapa: ult?.etapa || '', desde: ult?.fecha, enlaces: c.enlaces || [] };
   }
-  const CLASE = { 'Atendido':'bg-comp', 'Vigente':'bg-comp', 'En trámite':'bg-proc', 'En proceso':'bg-proc', 'Por vencer':'bg-pend', 'Demorado':'bg-block', 'Vencido':'bg-block' };
-  const chip = s => `<span class="badge ${CLASE[s]}">${s}</span>`;
+  const CLASE = { 'Atendido':'bg-comp', 'Vigente':'bg-comp', 'En trámite':'bg-proc', 'En proceso':'bg-proc', 'Por vencer':'bg-pend', 'Demorado':'bg-block', 'Vencido':'bg-block', 'Por confirmar':'bg-pend' };
+  const chip = s => `<span class="badge ${CLASE[s] || ''}">${e(s)}</span>`;
 
   // ───────────── Carga y dibujo ─────────────
   async function mostrar(dir) {
@@ -67,30 +70,32 @@
   }
 
   function pintar() {
-    const docs = st.tab === 'docs';
+    if (st.tab === 'ciudad' && st.dir !== 'DFPM') st.tab = 'conv';
+    const docs = st.tab === 'docs', ciudad = st.tab === 'ciudad';
     const oculto = docs && !Dir.veInterno(st.dir);
     const puede = Dir.puedeGrabar(st.dir);
     $('adminPanel').innerHTML = `
       <div class="category-tabs" role="group" aria-label="Sección administrativa">
         <button class="ad-tab" data-acc="tab" data-v="docs" aria-pressed="${docs}"><i class="fa-solid fa-file-signature"></i> Documentos STD</button>
-        <button class="ad-tab" data-acc="tab" data-v="conv" aria-pressed="${!docs}"><i class="fa-solid fa-handshake"></i> Convenios</button>
+        <button class="ad-tab" data-acc="tab" data-v="conv" aria-pressed="${st.tab === 'conv'}"><i class="fa-solid fa-handshake"></i> Convenios en gestión</button>
+        ${st.dir === 'DFPM' ? `<button class="ad-tab" data-acc="tab" data-v="ciudad" aria-pressed="${ciudad}"><i class="fa-solid fa-city"></i> Convenios con ciudades</button>` : ''}
       </div>
       ${oculto ? `<div class="content-feed"><div class="empty-state"><i class="fa-solid fa-lock"></i> Los documentos STD de ${e(st.dir)} solo los ve su equipo.</div></div>`
-      : `${docs ? kpisDocs() : kpisConv()}
+      : ciudad ? panelCiudades() : `${docs ? kpisDocs() : kpisConv()}
       <div class="content-feed">
         <div class="feed-header">
-          <span>${docs ? 'Seguimiento de hojas de ruta' : 'Convenios'} ${puede ? '' : Dir.chipSoloLectura()}</span>
+          <span>${docs ? 'Seguimiento de hojas de ruta' : 'Convenios en gestión'} ${puede ? '' : Dir.chipSoloLectura()}</span>
           <div class="ad-filtros">
             <input type="search" id="adQ" class="select-small" placeholder="${docs ? 'Buscar HR o asunto…' : 'Buscar entidad…'}" aria-label="Buscar" value="${e(st.q)}"/>
             <select id="adEstado" class="select-small" aria-label="Estado"><option value="">Todos los estados</option>${ops(docs ? ['En trámite', 'Demorado', 'Por revisar', 'Atendido'] : ['En proceso', 'Vigente', 'Por vencer', 'Vencido'], st.estado)}</select>
-            ${puede && !docs ? '<button class="btn-ghost btn-sm" data-acc="importar"><i class="fa-solid fa-paste"></i> Pegar desde Sheets</button>' : ''}
             ${puede ? `<button class="btn-primary btn-sm" data-acc="nuevo">+ ${docs ? 'Hoja de ruta' : 'Convenio'}</button>` : ''}
           </div>
         </div>
         <div class="ad-tabla" id="adTabla"></div>
       </div>
       ${docs ? oficinas() : ''}`}`;
-    if (!oculto) tabla();
+    if (ciudad) { if (st.obs) tablaCiudades(); else if (!st.obsError) cargarCiudades(); }
+    else if (!oculto) tabla();
   }
 
   const kpi = (n, t, sub) => `<div class="kpi-card"><div class="kpi-lbl">${t}</div><div class="kpi-val">${n}</div><div class="ad-sub">${sub}</div></div>`;
@@ -145,6 +150,63 @@
         ${l.map(d => fila(d, `<td class="ad-nw">${e(d.hoja_ruta)}</td><td class="ad-asunto">${e(d.asunto)}<div class="ad-sub">${e([d.origen, [d.tipo, d.documento].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}${clip(d)}</div></td><td>${e(d.oficina)}${d.fecha_atencion ? '' : `<div class="ad-sub">${nDias(d.enOficina)} ahí</div>`}</td><td class="ad-nw">${fecha(d.fecha_ingreso)}<div class="ad-sub">${nDias(d.total)}</div></td><td class="ad-nw">${fecha(d.fecha_atencion)}</td><td>${e(d.responsable)}</td><td class="ad-nw">${d.fecha_atencion ? '—' : d.porRevisar ? `<span class="badge bg-pend">${hace(d.sinRevisar)}</span>` : hace(d.sinRevisar)}</td>`)).join('')}</tbody></table>`
       : `<table class="repo-table"><thead><tr><th>Estado</th><th>Entidad</th><th>Objeto</th><th>Etapa o vigencia</th><th>Compromisos</th><th>Responsable</th><th></th></tr></thead><tbody>
         ${l.map(c => fila(c, `<td>${e(c.entidad)}<div class="ad-sub">${e([c.ciudad, c.tipo].filter(Boolean).join(' · '))}</div></td><td>${e(c.objeto)}<div class="ad-sub">${e(c.clase)}${clip(c)}</div></td><td class="ad-nw">${c.enProceso ? etapaHtml(c) : vigencia(c)}</td><td class="ad-nw">${c.comp.length ? `${c.hechos} de ${c.comp.length}` : '—'}</td><td>${e(c.responsable)}</td>`)).join('')}</tbody></table>`;
+  }
+
+  // ───────────── Convenios con ciudades (Google Sheet del Observatorio) ─────────────
+  const titulo = s => String(s || '').toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/ De /g, ' de ');
+  const iso = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '') ? f : null;
+  async function cargarCiudades() {
+    if (!st.obs) try { st.obs = JSON.parse(localStorage.getItem(OBS_COPIA)); } catch { /* sin copia guardada */ }
+    st.obsError = ''; st.obsCarga = true;
+    const repinta = () => { if (st.tab === 'ciudad') pintar(); };
+    if (st.obs) repinta();   // la copia sale al instante; el Sheet demora unos segundos
+    try {
+      const r = await fetch(OBS_URL, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const lista = (await r.json()).ciudades;
+      if (!Array.isArray(lista) || !lista.length) throw new Error('respuesta sin ciudades');
+      st.obs = { t: Date.now(), ciudades: lista.map(c => ({ ciudad: titulo(c.ciudad),
+        conv: (c.gestion?.convenios_detalle || []).filter(v => norm(v.tipo) !== 'sin convenio').map(v => ({ tipo: v.tipo, nombre: v.nombre, inicio: iso(v.inicio), fin: iso(v.fin), estado: v.estado || '—', docs: v.documentos || [] })) })) };
+      try { localStorage.setItem(OBS_COPIA, JSON.stringify(st.obs)); } catch { /* sin espacio: sigue sin copia */ }
+    } catch (err) { console.warn('Convenios con ciudades', err); st.obsError = 'No se pudo leer el Google Sheet.'; }
+    st.obsCarga = false;
+    repinta();
+  }
+  // Se respeta el estado del Sheet; solo se avisa si dice "Vigente" y la fecha indica otra cosa
+  function verCiudad(v) {
+    const faltan = v.fin ? dias(hoy(), v.fin) : null, vig = norm(v.estado) === 'vigente' && faltan != null;
+    return { ...v, faltan, ver: vig && faltan < 0 ? 'Por confirmar' : vig && faltan <= DIAS_AVISO ? 'Por vencer' : v.estado };
+  }
+  const filasCiudad = () => st.obs.ciudades.map(c => ({ ciudad: c.ciudad, conv: c.conv.map(verCiudad) })).sort((a, b) => a.ciudad.localeCompare(b.ciudad));
+  function panelCiudades() {
+    if (!st.obs) return `<div class="content-feed"><div class="empty-state">${st.obsError ? `${st.obsError} <button class="btn-ghost btn-sm" data-acc="actualizar">Reintentar</button>` : 'Leyendo el Google Sheet…'}</div></div>`;
+    const l = filasCiudad(), todos = l.flatMap(c => c.conv), n = s => todos.filter(v => v.ver === s).length, activo = v => ['Vigente', 'Por vencer'].includes(v.ver);
+    return `<div class="ad-kpis">
+        ${kpi(`${l.filter(c => c.conv.some(activo)).length}/${l.length}`, 'Ciudades con convenio vigente', `${l.filter(c => !c.conv.length).length} sin convenio registrado`)}
+        ${kpi(todos.filter(activo).length, 'Convenios vigentes', 'Marco, específicos y adendas')}
+        ${kpi(n('Por vencer'), 'Por vencer', `En los próximos ${DIAS_AVISO} días`)}
+        ${kpi(n('Por confirmar'), 'Por confirmar', 'Vigentes en el Sheet, con fecha ya pasada')}
+      </div>
+      <div class="content-feed">
+        <div class="feed-header"><span>Convenios con ciudades</span>
+          <div class="ad-filtros">
+            <input type="search" id="adQ" class="select-small" placeholder="Buscar ciudad…" aria-label="Buscar" value="${e(st.q)}"/>
+            <select id="adEstado" class="select-small" aria-label="Estado"><option value="">Actuales</option><option value="*"${st.estado === '*' ? ' selected' : ''}>Todo el historial</option>${ops([...new Set([...todos.map(v => v.ver), 'Sin convenio'])].sort(), st.estado)}</select>
+            <button class="btn-ghost btn-sm" data-acc="actualizar" ${st.obsCarga ? 'disabled' : ''}><i class="fa-solid fa-rotate"></i> ${st.obsCarga ? 'Actualizando…' : 'Actualizar'}</button>
+          </div>
+        </div>
+        <div class="ad-tabla" id="adTabla"></div>
+        <div class="ad-sub ad-pie">${st.obsError ? `<span class="ad-ojo">${st.obsError} Se muestra la última copia.</span> ` : ''}Datos del Google Sheet del Observatorio, leídos el ${new Date(st.obs.t).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })}. Para corregir algo, se cambia en el Sheet.</div>
+      </div>`;
+  }
+  function tablaCiudades() {
+    const q = norm(st.q), f = st.estado;
+    const l = filasCiudad().map(c => ({ ...c, conv: c.conv.filter(v => f === '*' || (f ? v.ver === f : norm(v.estado) !== 'reemplazado')), vacia: !c.conv.length }))
+      .filter(c => (!q || norm(c.ciudad).includes(q)) && (c.conv.length || (c.vacia && ['', '*', 'Sin convenio'].includes(f))));
+    const plazo = v => v.faltan == null || !['Vigente', 'Por vencer', 'Por confirmar'].includes(v.ver) ? '' : `<div class="ad-sub${v.faltan < 0 ? ' ad-ojo' : ''}">${v.faltan < 0 ? 'Venció hace ' + nDias(-v.faltan) : 'Faltan ' + nDias(v.faltan)}</div>`;
+    $('adTabla').innerHTML = !l.length ? '<div class="empty-state">No hay convenios para mostrar.</div>' : `<table class="repo-table"><thead><tr><th>Ciudad</th><th>Tipo</th><th>Nombre</th><th>Suscripción</th><th>Fin</th><th>Estado</th><th>Documentos</th></tr></thead><tbody>${l.map(c => c.vacia
+      ? `<tr><td class="ad-nw"><b>${e(c.ciudad)}</b></td><td colspan="4" class="ad-sub">Sin convenio registrado</td><td>${chip('Sin convenio')}</td><td>—</td></tr>`
+      : c.conv.map((v, i) => `<tr><td class="ad-nw">${i ? '' : `<b>${e(c.ciudad)}</b>`}</td><td class="ad-nw">${e(v.tipo)}</td><td class="ad-asunto">${v.nombre ? e(v.nombre) : '<span class="ad-sub">Sin nombre en el Sheet</span>'}</td><td class="ad-nw">${fecha(v.inicio)}</td><td class="ad-nw">${fecha(v.fin)}${plazo(v)}</td><td>${chip(v.ver)}</td><td class="ad-docs">${v.docs.map(d => link(d.url, `<i class="fa-solid fa-paperclip"></i> ${e(d.label || 'Documento')}`)).join('') || '<span class="ad-sub">Falta</span>'}</td></tr>`).join('')).join('')}</tbody></table>`;
   }
 
   // ───────────── Ficha ─────────────
@@ -258,77 +320,6 @@
   }
   async function reabrir() { const id = st.actual.id; await mostrar(st.dir); abrir(id); }
 
-  // ───────────── Pegar desde Google Sheets ─────────────
-  // Lo copiado de Sheets llega separado por tabulaciones; las celdas con saltos de línea vienen entre comillas
-  function celdas(txt) {
-    const filas = [[]]; let c = '', com = false;
-    const cierra = () => { filas.at(-1).push(c.trim()); c = ''; };
-    for (let i = 0; i < txt.length; i++) {
-      const k = txt[i];
-      if (com) { if (k !== '"') c += k; else if (txt[i + 1] === '"') { c += '"'; i++; } else com = false; }
-      else if (k === '"' && !c) com = true;
-      else if (k === '\t') cierra();
-      else if (k === '\n') { cierra(); filas.push([]); }
-      else if (k !== '\r') c += k;
-    }
-    cierra();
-    return filas.filter(f => f.some(Boolean));
-  }
-  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'se', 'oct', 'nov', 'dic'];
-  function leerFecha(t) {
-    const s = norm(t); let m, a, mes, d;
-    if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) [, a, mes, d] = m;
-    else if ((m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}|\d{2})\b/))) [, d, mes, a] = m;
-    else if ((m = s.match(/^(\d{1,2})[ \/.-]+(?:de )?([a-z]+)\.?[ \/.-]+(?:del? )?(\d{4}|\d{2})\b/))) { [, d, mes, a] = m; mes = MESES.findIndex(x => mes.startsWith(x)) + 1; }
-    else return null;
-    const f = `${String(a).length === 2 ? '20' + a : a}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`, dt = new Date(f + 'T00:00:00');
-    return !isNaN(dt) && dt.toLocaleDateString('sv') === f ? f : null;
-  }
-  const COLUMNAS = [
-    ['url', 'Enlace', [/url|link|enlace/]], ['firma', 'Firma', [/firma|suscri/, /inicio/]], ['fin', 'Vencimiento', [/venc/, /\bfin\b|final|termino|culmina|hasta/]],
-    ['clase', 'Tipo de convenio', [/tipo|clase/]], ['responsable', 'Responsable', [/responsable/, /coordinador/]], ['ciudad', 'Ciudad', [/ciudad/, /provincia|distrito/]],
-    ['entidad', 'Entidad', [/entidad|municipalidad/, /contraparte|institucion/]], ['objeto', 'Objeto', [/objeto/, /denominacion|nombre|asunto/, /convenio/]],
-  ];
-  function leerPegado(txt) {
-    const [cab, ...filas] = celdas(txt), col = {}, usadas = new Set();
-    if (!cab) return { filas: [], col };
-    COLUMNAS.forEach(([k, , pats]) => { for (const p of pats) { const i = cab.findIndex((t, n) => !usadas.has(n) && p.test(norm(t))); if (i >= 0) { col[k] = i; usadas.add(i); return; } } });
-    if (col.entidad == null && col.ciudad == null) return { filas: [], col, error: 'No encontré una columna de ciudad o entidad. Copia también la fila de títulos.' };
-    const clave = c => norm(c.entidad) + '|' + norm(c.objeto), ya = new Set(deDir(st.conv).map(clave));
-    return { col, filas: filas.map(f => {
-      const v = k => f[col[k]] || '';
-      const cd = st.ciudades.find(c => norm(c.ciudad) === norm(v('ciudad'))) || st.ciudades.find(c => v('entidad') && norm(c.municipalidad) === norm(v('entidad')));
-      const clase = norm(v('clase')), url = /^https?:\/\//i.test(v('url')) ? v('url') : '';
-      const c = { entidad: v('entidad') || cd?.municipalidad || (v('ciudad') && 'Municipalidad de ' + v('ciudad')), ciudad: cd?.ciudad || null,
-        tipo: cd || /municipalidad/.test(norm(v('entidad'))) || !v('entidad') ? 'Municipalidad' : /universidad/.test(norm(v('entidad'))) ? 'Universidad' : 'Otro',
-        clase: /espec/.test(clase) ? 'Específico' : /adenda/.test(clase) ? 'Adenda' : /marco/.test(clase) ? 'Marco' : 'Otro',
-        objeto: v('objeto') || 'Por completar', fecha_firma: leerFecha(v('firma')), fecha_fin: leerFecha(v('fin')), responsable: v('responsable') || null,
-        compromisos: [], enlaces: url ? [{ nombre: 'Convenio', url }] : [] };
-      const aviso = [v('firma') && !c.fecha_firma && 'firma', v('fin') && !c.fecha_fin && 'vencimiento'].filter(Boolean).map(t => 'No se entendió la fecha de ' + t).join('. ')
-        || (c.fecha_firma && c.fecha_fin && c.fecha_fin < c.fecha_firma ? 'Vence antes de la firma' : '');
-      const repetido = ya.has(clave(c)); ya.add(clave(c));
-      return { c, aviso, repetido };
-    }).filter(f => f.c.entidad) };
-  }
-  function importar() {
-    st.actual = null; st.imp = [];
-    $('adTitulo').textContent = 'Pegar convenios desde Google Sheets';
-    $('adSub').textContent = 'En tu hoja, selecciona la tabla con su fila de títulos, copia (Ctrl+C) y pega aquí (Ctrl+V).';
-    $('adForm').innerHTML = `<div class="form-group span2"><textarea id="adPegar" rows="5" aria-label="Tabla copiada"></textarea></div><div class="span2" id="adVista"></div>
-      <div class="form-actions span2"><button type="button" class="btn-ghost" data-acc="cerrar">Cancelar</button><button type="button" class="btn-primary" id="adImp" data-acc="importarYa" disabled>Importar</button></div>`;
-    openModal('adModal');
-  }
-  function vistaPegado() {
-    const r = leerPegado($('adPegar').value), nuevos = r.filas.filter(f => !f.repetido);
-    st.imp = nuevos.map(f => f.c);
-    $('adImp').disabled = !nuevos.length;
-    $('adImp').textContent = nuevos.length ? `Importar ${nuevos.length}` : 'Importar';
-    $('adVista').innerHTML = r.error ? `<p class="ad-sub">${r.error}</p>` : !r.filas.length ? '' : `
-      <p class="ad-sub">Columnas reconocidas: ${COLUMNAS.filter(c => r.col[c[0]] != null).map(c => c[1]).join(', ')}. Revisa antes de importar.</p>
-      <div class="ad-tabla ad-vista"><table class="repo-table"><thead><tr><th>Estado</th><th>Entidad</th><th>Objeto</th><th>Firma</th><th>Vencimiento</th></tr></thead><tbody>${r.filas.map(f => `<tr>
-        <td>${f.repetido ? '<span class="badge">Ya está</span>' : chip(verConv(f.c).estado)}</td><td>${e(f.c.entidad)}${f.aviso ? `<div class="ad-sub ad-ojo">${f.aviso}</div>` : ''}</td><td>${e(f.c.objeto)}</td><td class="ad-nw">${fecha(f.c.fecha_firma)}</td><td class="ad-nw">${fecha(f.c.fecha_fin)}</td></tr>`).join('')}</tbody></table></div>`;
-  }
-
   const agregar = (id, html) => { $(id).insertAdjacentHTML('beforeend', html); $(id).lastElementChild.querySelector('input:not([type=checkbox])').focus(); };
   const ACC = {
     tab: v => { st.tab = v; st.estado = ''; st.q = ''; pintar(); },
@@ -338,14 +329,7 @@
     comp: () => agregar('adComp', filaComp({ texto: '' }, '')),
     enlace: v => agregar(v, filaEnl({}, '')),
     quitar: (v, b) => b.closest('.ad-fila').remove(),
-    importar,
-    importarYa: async () => {
-      $('adImp').disabled = true;
-      const { error } = await sb.from('convenios').insert(st.imp.map(c => ({ ...c, direccion: st.dir, creado_por: currentUser.id })));
-      if (error) { $('adImp').disabled = false; alert('No se pudo importar: ' + error.message); return; }
-      closeModal('adModal');
-      mostrar(st.dir);
-    },
+    actualizar: () => cargarCiudades(),
     revise: async (v, b) => {
       const enFicha = !!b.closest('#adModal');
       if (enFicha && !await grabar()) return;
@@ -405,9 +389,8 @@
     <button class="btn-close" data-acc="cerrar" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="modalBody"><form id="adForm" class="form-grid"></form></div></div></div>`);
   $('adModal').addEventListener('click', clic);
-  $('adForm').addEventListener('submit', async ev => { ev.preventDefault(); if ($('adPegar')) return; if (await grabar()) { closeModal('adModal'); mostrar(st.dir); } });
+  $('adForm').addEventListener('submit', async ev => { ev.preventDefault(); if (await grabar()) { closeModal('adModal'); mostrar(st.dir); } });
   $('adForm').addEventListener('input', ev => {
-    if (ev.target.id === 'adPegar') vistaPegado();
     if (ev.target.id === 'adCiudad') {   // al elegir ciudad, propone su municipalidad
       const c = st.ciudades.find(x => x.ciudad === ev.target.value), ent = $('adEntidad');
       if (c && (!ent.value || st.ciudades.some(x => x.municipalidad === ent.value))) { ent.value = c.municipalidad; $('adTipo').value = 'Municipalidad'; }
@@ -417,7 +400,7 @@
   $('adminPanel').addEventListener('input', ev => {
     if (ev.target.id === 'adQ') st.q = ev.target.value;
     if (ev.target.id === 'adEstado') st.estado = ev.target.value;
-    tabla();
+    st.tab === 'ciudad' ? tablaCiudades() : tabla();
   });
   const css = document.createElement('style');
   css.textContent = `
@@ -454,7 +437,7 @@
     #adForm .ad-pase { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .ad-pase button { justify-self:start; }
     #adForm a, .ad-tabla a { color:var(--primary-ink); }
     .ad-pasos { display:flex; gap:3px; margin:6px 0 4px; } .ad-pasos i { width:22px; height:4px; border-radius:2px; background:var(--line); } .ad-pasos i.si { background:var(--primary); }
-    .ad-vista { max-height:260px; overflow:auto; } .ad-ojo { color:var(--warn); }
+    .ad-ojo { color:var(--warn); } .ad-docs a { display:block; white-space:nowrap; } .ad-pie { padding:10px 20px; }
     @media (max-width:600px) { .ad-hueco { display:none; } #adForm .ad-pase { grid-template-columns:1fr; } }`;
   document.head.appendChild(css);
 })();
