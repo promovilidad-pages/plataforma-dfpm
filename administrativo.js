@@ -11,12 +11,13 @@
   const DIAS_AVISO    = 60;  // días antes del vencimiento para marcar un convenio "Por vencer"
   const ETAPAS = ['Reunión con la entidad', 'Presentación (PPT)', 'Elaboración del proyecto', 'Coordinación con Legal', 'Revisión de la entidad', 'Firma'];
 
-  const TIPOS_DOC  = ['Informe', 'Proyecto de informe', 'Oficio', 'Proyecto de oficio', 'Memorando', 'Carta', 'Otro'];
+  const ORIGENES   = ['Externa', 'Interna'];
+  const TIPOS_DOC  = ['Solicitud', 'Informe', 'Proyecto de informe', 'Oficio', 'Proyecto de oficio', 'Memorando', 'Carta', 'Otro'];
   const CLASES     = ['Marco', 'Específico', 'Adenda', 'Otro'];
   const TIPOS_CONV = ['Municipalidad', 'Universidad', 'Cooperante', 'Entidad pública', 'Otro'];
   const TABLAS = ['documentos_std', 'documentos_pases', 'convenios', 'convenios_avances', 'ciudades'];
 
-  const st = { tab: 'docs', dir: '', docs: [], pases: [], conv: [], avances: [], ciudades: [], estado: '', q: '', actual: null, imp: [] };
+  const st = { tab: 'docs', dir: '', docs: [], pases: [], conv: [], avances: [], ciudades: [], estado: '', q: '', actual: null, pase: null, imp: [] };
   const $ = id => document.getElementById(id);
   const e = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -39,7 +40,7 @@
     const estado = d.fecha_atencion ? 'Atendido' : (ult?.dias || 0) > DIAS_DEMORA ? 'Demorado' : 'En trámite';
     const sinRevisar = d.fecha_atencion ? 0 : dias(d.revisado || d.fecha_ingreso, hoy());
     return { ...d, pases, oficina: ult?.oficina || '—', enOficina: ult?.dias || 0, total: Math.max(0, dias(d.fecha_ingreso, fin)), estado,
-      sinRevisar, porRevisar: sinRevisar > DIAS_REVISION, enlaces: d.enlaces || [] };
+      sinRevisar, porRevisar: sinRevisar > DIAS_REVISION, enlaces: d.enlaces || [], finales: d.enlaces_final || [] };
   }
   function verConv(c) {
     const faltan = c.fecha_fin ? dias(hoy(), c.fecha_fin) : null;
@@ -123,7 +124,7 @@
     </div>`;
   }
 
-  const clip = x => x.enlaces.length ? ` · <i class="fa-solid fa-paperclip"></i> ${x.enlaces.length}` : '';
+  const clip = x => { const n = x.enlaces.length + (x.finales?.length || 0); return n ? ` · <span class="ad-nw"><i class="fa-solid fa-paperclip"></i> ${n}</span>` : ''; };
   function etapaHtml(c) {
     const n = ETAPAS.indexOf(c.etapa) + 1;
     return n ? `${e(c.etapa)}<div class="ad-pasos" role="img" aria-label="Etapa ${n} de ${ETAPAS.length}">${ETAPAS.map((_, i) => `<i class="${i < n ? 'si' : ''}"></i>`).join('')}</div><div class="ad-sub">Etapa ${n} de ${ETAPAS.length} · desde ${fecha(c.desde)}</div>` : '<span class="ad-sub">Sin etapa registrada</span>';
@@ -135,13 +136,13 @@
     const orden = ['Demorado', 'Vencido', 'Por vencer', 'En trámite', 'En proceso', 'Vigente', 'Atendido'];
     const l = deDir(docs ? st.docs : st.conv).map(docs ? verDoc : verConv)
       .filter(x => (!st.estado || (st.estado === 'Por revisar' ? x.porRevisar : x.estado === st.estado)) &&
-        (!q || norm([x.hoja_ruta, x.asunto, x.documento, x.oficina, x.entidad, x.ciudad, x.objeto, x.etapa, x.responsable, x.tipo, x.clase].join(' ')).includes(q)))
+        (!q || norm([x.hoja_ruta, x.origen, x.asunto, x.documento, x.oficina, x.entidad, x.ciudad, x.objeto, x.etapa, x.responsable, x.tipo, x.clase].join(' ')).includes(q)))
       .sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado) || (docs ? b.enOficina - a.enOficina : (a.faltan ?? 1e6) - (b.faltan ?? 1e6)));
     const fila = (x, celdas) => `<tr><td>${chip(x.estado)}</td>${celdas}<td class="ad-nw">${docs && !x.fecha_atencion && Dir.puedeGestionar(st.dir, x.creado_por)
       ? `<button class="btn-icon-sm" data-acc="revise" data-v="${x.id}" title="Revisé el STD y sigue igual" aria-label="Revisé el STD y sigue igual"><i class="fa-solid fa-check"></i></button>` : ''}<button class="btn-icon-sm" data-acc="abrir" data-v="${x.id}" title="Ver detalle" aria-label="Ver detalle"><i class="fa-solid fa-chevron-right"></i></button></td></tr>`;
     $('adTabla').innerHTML = !l.length ? '<div class="empty-state">No hay registros para mostrar.</div>' : docs
-      ? `<table class="repo-table"><thead><tr><th>Estado</th><th>Hoja de ruta</th><th>Asunto</th><th>Oficina actual</th><th>Inicio</th><th>Atención</th><th>Responsable</th><th title="Última revisión en el STD">Revisado</th><th></th></tr></thead><tbody>
-        ${l.map(d => fila(d, `<td class="ad-nw">${e(d.hoja_ruta)}</td><td class="ad-asunto">${e(d.asunto)}<div class="ad-sub">Inició con ${e([d.tipo, d.documento].filter(Boolean).join(' '))}${clip(d)}</div></td><td>${e(d.oficina)}${d.fecha_atencion ? '' : `<div class="ad-sub">${nDias(d.enOficina)} ahí</div>`}</td><td class="ad-nw">${fecha(d.fecha_ingreso)}<div class="ad-sub">${nDias(d.total)}</div></td><td class="ad-nw">${fecha(d.fecha_atencion)}</td><td>${e(d.responsable)}</td><td class="ad-nw">${d.fecha_atencion ? '—' : d.porRevisar ? `<span class="badge bg-pend">${hace(d.sinRevisar)}</span>` : hace(d.sinRevisar)}</td>`)).join('')}</tbody></table>`
+      ? `<table class="repo-table"><thead><tr><th>Estado</th><th>Hoja de ruta</th><th>Asunto</th><th>Oficina actual</th><th>Inicio</th><th>Fin</th><th>Responsable</th><th title="Última revisión en el STD">Revisado</th><th></th></tr></thead><tbody>
+        ${l.map(d => fila(d, `<td class="ad-nw">${e(d.hoja_ruta)}</td><td class="ad-asunto">${e(d.asunto)}<div class="ad-sub">${e([d.origen, [d.tipo, d.documento].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}${clip(d)}</div></td><td>${e(d.oficina)}${d.fecha_atencion ? '' : `<div class="ad-sub">${nDias(d.enOficina)} ahí</div>`}</td><td class="ad-nw">${fecha(d.fecha_ingreso)}<div class="ad-sub">${nDias(d.total)}</div></td><td class="ad-nw">${fecha(d.fecha_atencion)}</td><td>${e(d.responsable)}</td><td class="ad-nw">${d.fecha_atencion ? '—' : d.porRevisar ? `<span class="badge bg-pend">${hace(d.sinRevisar)}</span>` : hace(d.sinRevisar)}</td>`)).join('')}</tbody></table>`
       : `<table class="repo-table"><thead><tr><th>Estado</th><th>Entidad</th><th>Objeto</th><th>Etapa o vigencia</th><th>Compromisos</th><th>Responsable</th><th></th></tr></thead><tbody>
         ${l.map(c => fila(c, `<td>${e(c.entidad)}<div class="ad-sub">${e([c.ciudad, c.tipo].filter(Boolean).join(' · '))}</div></td><td>${e(c.objeto)}<div class="ad-sub">${e(c.clase)}${clip(c)}</div></td><td class="ad-nw">${c.enProceso ? etapaHtml(c) : vigencia(c)}</td><td class="ad-nw">${c.comp.length ? `${c.hechos} de ${c.comp.length}` : '—'}</td><td>${e(c.responsable)}</td>`)).join('')}</tbody></table>`;
   }
@@ -155,7 +156,7 @@
   const filaComp = (c, ro) => `<div class="form-group ad-fila"><input type="checkbox" ${c.hecho ? 'checked' : ''} ${ro} aria-label="Cumplido"/><input type="text" value="${e(c.texto)}" ${ro} placeholder="Compromiso" aria-label="Compromiso"/>${quitar(ro)}</div>`;
   const filaEnl = (x, ro) => ro ? `<div class="ad-fila">${link(x.url, `<i class="fa-solid fa-paperclip"></i> ${e(x.nombre)}`)}</div>`
     : `<div class="form-group ad-fila"><input type="text" list="adNombres" value="${e(x.nombre)}" placeholder="Nombre" aria-label="Nombre del archivo"/><input ${URLP} value="${e(x.url)}" placeholder="https://…" aria-label="Enlace del archivo"/>${x.url ? link(x.url, '<i class="fa-solid fa-arrow-up-right-from-square" title="Abrir"></i>') : ''}${quitar(ro)}</div>`;
-  const bloque = (titulo, id, filas, acc, boton, edita) => `<div class="span2" id="${id}Caja"><h3 class="ad-h">${titulo}</h3><div id="${id}">${filas || (edita ? '' : '<span class="ad-sub">Sin registros</span>')}</div>${edita ? `<button type="button" class="btn-ghost btn-sm" data-acc="${acc}">+ ${boton}</button>` : ''}</div>`;
+  const bloque = (titulo, id, filas, acc, boton, edita, ayuda) => `<div class="span2"><h3 class="ad-h">${titulo}</h3>${ayuda && edita ? `<p class="ad-sub ad-rev">${ayuda}</p>` : ''}<div id="${id}">${filas || (edita ? '' : '<span class="ad-sub">Sin registros</span>')}</div>${edita ? `<button type="button" class="btn-ghost btn-sm" data-acc="${acc}" data-v="${id}">+ ${boton}</button>` : ''}</div>`;
 
   // Recorrido (documentos) y proceso (convenios) comparten la misma línea de tiempo
   function linea(x, docs, edita) {
@@ -163,43 +164,46 @@
     const items = x.pases.map((p, i) => {
       const ult = i === x.pases.length - 1;
       return `<li class="${ult && abierto ? 'ahora' : ''}"><b>${e(docs ? p.oficina : p.etapa)}</b> <span class="ad-sub">${docs ? 'desde ' : ''}${fecha(p.fecha)}${docs ? ' · ' + nDias(p.dias) : ''}${ult && abierto ? ' · está aquí' : ''}</span>
-        ${edita && (!docs || i) ? `<button type="button" class="btn-icon-sm ad-x" data-acc="quitarPase" data-v="${p.id}" title="Quitar este registro" aria-label="Quitar este registro"><i class="fa-solid fa-xmark"></i></button>` : ''}
+        ${edita ? `<button type="button" class="btn-icon-sm ad-x" data-acc="editarPase" data-v="${p.id}" title="Corregir" aria-label="Corregir este registro"><i class="fa-solid fa-pen"></i></button>` : ''}${edita && (!docs || i) ? `<button type="button" class="btn-icon-sm ad-x" data-acc="quitarPase" data-v="${p.id}" title="Quitar este registro" aria-label="Quitar este registro"><i class="fa-solid fa-xmark"></i></button>` : ''}
         ${p.detalle || p.url ? `<div class="ad-sub">${e(p.detalle)} ${link(p.url, '<i class="fa-solid fa-paperclip"></i> Ver archivo')}</div>` : ''}</li>`;
     }).join('');
     const sig = docs ? '' : ETAPAS[Math.min(ETAPAS.indexOf(x.etapa) + 1, ETAPAS.length - 1)];
-    return `<div class="span2"><h3 class="ad-h">${docs ? 'Recorrido en el STD' : 'Proceso del convenio'}</h3>
+    return `<div class="span2"><h3 class="ad-h">${docs ? 'Recorrido' : 'Proceso del convenio'}</h3>
       ${docs && abierto ? `<p class="ad-sub ad-rev">Última revisión en el STD: ${hace(x.sinRevisar).toLowerCase()}. ${edita ? '<button type="button" class="btn-ghost btn-sm" data-acc="revise" data-v="' + x.id + '">Lo revisé, sigue igual</button>' : ''}</p>` : ''}
       <ol class="ad-linea">${items || '<span class="ad-sub">Sin registros</span>'}</ol>
-      ${edita && abierto ? `<div class="form-group ad-pase">
-        ${docs ? '<input id="adPaseOf" list="adOficinas" placeholder="Oficina donde está ahora" aria-label="Oficina donde está ahora"/>' : `<select id="adPaseOf" aria-label="Etapa">${ops(ETAPAS, sig)}</select>`}
+      ${edita ? `<div class="form-group ad-pase">
+        ${docs ? '<input id="adPaseOf" list="adOficinas" placeholder="Dirección u oficina donde está" aria-label="Dirección u oficina donde está"/>' : `<select id="adPaseOf" aria-label="Etapa">${ops(ETAPAS, sig)}</select>`}
         <input id="adPaseF" type="date" value="${hoy()}" ${docs ? `min="${x.fecha_ingreso}"` : ''} max="${hoy()}" aria-label="Fecha"/>
-        <input id="adPaseD" type="text" placeholder="Detalle (opcional)" aria-label="Detalle"/>
+        <input id="adPaseD" type="text" placeholder="Detalle: qué se sabe del trámite (opcional)" aria-label="Detalle"/>
         <input id="adPaseU" ${URLP} placeholder="Enlace https://… (opcional)" aria-label="Enlace"/>
-        <button type="button" class="btn-ghost" data-acc="pase">${docs ? 'Registrar pase' : 'Registrar avance'}</button></div>` : ''}</div>`;
+        <button type="button" class="btn-ghost" id="adPaseB" data-acc="pase">${docs ? 'Registrar pase' : 'Registrar avance'}</button></div>` : ''}</div>`;
   }
 
   function abrir(id) {
     const docs = st.tab === 'docs';
     const x = id ? (docs ? verDoc(st.docs.find(d => d.id === id)) : verConv(st.conv.find(c => c.id === id))) : null;
-    const edita = x ? Dir.puedeGestionar(st.dir, x.creado_por) : true;
+    const gestiona = x ? Dir.puedeGestionar(st.dir, x.creado_por) : true;
+    const cerrada = docs && !!x?.fecha_atencion;   // atendida: queda como registro hasta que se reabra
+    const edita = gestiona && !cerrada;
     const borra = x && Dir.puedeBorrar(st.dir, x.creado_por);
     const ro = edita ? '' : 'disabled';
     const resp = campo('adResp', 'Responsable', inp('adResp', x ? x.responsable : currentPerfil?.nombre, `list="adPersonas" ${ro}`));
-    const enlaces = bloque('Archivos y anexos', 'adEnl', (x?.enlaces || []).map(l => filaEnl(l, ro)).join(''), 'enlace', 'Enlace', edita);
-    st.actual = x;
+    const archivos = (titulo, id, l, ayuda) => bloque(titulo, id, (l || []).map(y => filaEnl(y, ro)).join(''), 'enlace', 'Enlace', edita, ayuda);
+    st.actual = x; st.pase = null;
     $('adTitulo').textContent = x ? (docs ? 'HR ' + x.hoja_ruta : x.entidad) : docs ? 'Nueva hoja de ruta' : 'Nuevo convenio';
     $('adSub').innerHTML = x ? chip(x.estado) : e(st.dir);
     $('adForm').innerHTML = (docs ? `
       ${campo('adHoja', 'Hoja de ruta *', inp('adHoja', x?.hoja_ruta, `required ${ro}`))}
-      ${resp}
+      ${campo('adOrigen', 'Tipo de HR', `<select id="adOrigen" ${ro}>${ops(ORIGENES, x?.origen)}</select>`)}
       ${campo('adAsunto', 'Asunto *', inp('adAsunto', x?.asunto, `required ${ro}`), 1)}
-      ${campo('adTipo', 'Se inició con', `<select id="adTipo" ${ro}>${ops(TIPOS_DOC, x?.tipo)}</select>`)}
+      ${campo('adTipo', 'Ingresó con', `<select id="adTipo" ${ro}>${ops(TIPOS_DOC, x?.tipo)}</select>`)}
       ${campo('adDoc', 'Número del documento', inp('adDoc', x?.documento, `placeholder="Ej.: N.° 012-2026" ${ro}`))}
       ${campo('adIngreso', 'Fecha de inicio *', inp('adIngreso', x?.fecha_ingreso || hoy(), `type="date" required max="${hoy()}" ${ro}`))}
-      ${x ? campo('adAtencion', 'Fecha de atención', inp('adAtencion', x.fecha_atencion, `type="date" max="${hoy()}" ${ro}`) + '<span class="ad-sub">Al llenarla pasa a "Atendido".</span>')
-          : campo('adOficina', 'Oficina donde está *', inp('adOficina', '', 'required list="adOficinas"'))}
-      ${enlaces}
-      ${x ? linea(x, 1, edita) : ''}
+      ${resp}
+      ${archivos('Documentos de ingreso', 'adEnl', x?.enlaces, 'La solicitud y sus anexos: descárgalos del STD, súbelos al Drive y pega aquí el enlace.')}
+      ${x ? linea(x, 1, edita) : campo('adOficina', 'Dirección u oficina donde está *', inp('adOficina', '', 'required list="adOficinas"'), 1)}
+      ${x ? `${archivos('Documento final', 'adEnlFin', x.finales, 'El documento firmado con el que se atendió y sus anexos.')}
+      ${campo('adAtencion', 'Fecha de fin', inp('adAtencion', x.fecha_atencion, `type="date" max="${hoy()}" ${ro}`) + `<span class="ad-sub">${cerrada ? 'Hoja de ruta cerrada.' : 'Cuando salió de la dirección o se atendió. Al guardarla, la HR se cierra como "Atendido".'}</span>`, 1)}` : ''}
       ${lista('adOficinas', st.pases.map(p => p.oficina))}`
     : `
       ${campo('adCiudad', 'Ciudad', `<select id="adCiudad" ${ro}><option value="">No es con una ciudad</option>${ops(st.ciudades.map(c => c.ciudad), x?.ciudad)}</select>`)}
@@ -212,13 +216,13 @@
       ${campo('adFirma', 'Fecha de firma', inp('adFirma', x?.fecha_firma, `type="date" max="${hoy()}" ${ro}`) + '<span class="ad-sub">Vacía mientras esté en proceso.</span>')}
       ${campo('adFin', 'Fecha de vencimiento', inp('adFin', x?.fecha_fin, `type="date" ${ro}`))}
       ${x ? linea(x, 0, edita) : ''}
-      ${enlaces}
+      ${archivos('Archivos y anexos', 'adEnl', x?.enlaces)}
       ${bloque('Compromisos', 'adComp', (x?.comp || []).map(c => filaComp(c, ro)).join(''), 'comp', 'Compromiso', edita)}`) + `
       ${lista('adPersonas', [...equipoUsuarios, ...st.docs.map(d => d.responsable), ...st.conv.map(c => c.responsable)])}
       ${lista('adNombres', [...TIPOS_DOC.slice(0, -1), 'Anexo', 'Presentación', 'Proyecto de convenio', 'Convenio firmado'])}
       <div class="form-actions span2" style="justify-content:space-between">
         ${borra ? '<button type="button" class="btn-danger" data-acc="borrar"><i class="fa-solid fa-trash"></i> Eliminar</button>' : '<span></span>'}
-        <div style="display:flex;gap:8px"><button type="button" class="btn-ghost" data-acc="cerrar">${edita ? 'Cancelar' : 'Cerrar'}</button>${edita ? '<button type="submit" class="btn-primary">Guardar</button>' : ''}</div>
+        <div style="display:flex;gap:8px">${cerrada && gestiona ? '<button type="button" class="btn-ghost" data-acc="reabrir"><i class="fa-solid fa-lock-open"></i> Reabrir para editar</button>' : ''}<button type="button" class="btn-ghost" data-acc="cerrar">${edita ? 'Cancelar' : 'Cerrar'}</button>${edita ? '<button type="submit" class="btn-primary">Guardar</button>' : ''}</div>
       </div>`;
     openModal('adModal');
   }
@@ -227,16 +231,18 @@
   async function grabar() {
     if (!$('adForm').reportValidity()) return false;
     const x = st.actual, docs = st.tab === 'docs', v = id => $(id)?.value.trim() || null;
-    const enlaces = [...document.querySelectorAll('#adEnl .ad-fila')].map(f => ({ nombre: f.children[0].value.trim() || 'Archivo', url: f.children[1].value.trim() })).filter(l => l.url);
+    const leer = id => [...document.querySelectorAll(`#${id} .ad-fila`)].map(f => ({ nombre: f.children[0].value.trim() || 'Archivo', url: f.children[1].value.trim() })).filter(l => l.url);
+    const enlaces = leer('adEnl'), finales = leer('adEnlFin');
     const repetida = docs && deDir(st.docs).find(d => d.id !== x?.id && norm(d.hoja_ruta) === norm(v('adHoja')));
     const mal = docs
       ? (repetida && `La hoja de ruta ${repetida.hoja_ruta} ya está registrada: "${repetida.asunto}".`)
-        || (v('adAtencion') && v('adAtencion') < (x?.pases.at(-1)?.fecha || v('adIngreso')) && 'La fecha de atención no puede ser anterior al último pase.')
+        || (v('adAtencion') && v('adAtencion') < (x?.pases.at(-1)?.fecha || v('adIngreso')) && 'La fecha de fin no puede ser anterior al último pase.')
         || (x?.pases[1] && v('adIngreso') > x.pases[1].fecha && 'La fecha de inicio no puede ser posterior al segundo pase.')
       : v('adFirma') && v('adFin') && v('adFin') < v('adFirma') && 'El vencimiento no puede ser anterior a la firma.';
     if (mal) { alert(mal); return false; }
+    if (docs && v('adAtencion') && !finales.length && !confirm('Todavía no hay documento final adjunto. ¿Cerrar la hoja de ruta de todas formas?')) return false;
     const datos = docs
-      ? { hoja_ruta: v('adHoja'), tipo: v('adTipo'), documento: v('adDoc'), asunto: v('adAsunto'), fecha_ingreso: v('adIngreso'), responsable: v('adResp'), fecha_atencion: v('adAtencion'), enlaces }
+      ? { hoja_ruta: v('adHoja'), origen: v('adOrigen'), tipo: v('adTipo'), documento: v('adDoc'), asunto: v('adAsunto'), fecha_ingreso: v('adIngreso'), responsable: v('adResp'), fecha_atencion: v('adAtencion'), enlaces, enlaces_final: finales }
       : { entidad: v('adEntidad'), ciudad: v('adCiudad'), tipo: v('adTipo'), clase: v('adClase'), objeto: v('adObjeto'), fecha_firma: v('adFirma'), fecha_fin: v('adFin'), responsable: v('adResp'), enlaces,
           compromisos: [...document.querySelectorAll('#adComp .ad-fila')].map(f => ({ hecho: f.children[0].checked, texto: f.children[1].value.trim() })).filter(c => c.texto) };
     if (docs && !x) datos.revisado = hoy();
@@ -329,7 +335,7 @@
     abrir: v => abrir(Number(v)),
     cerrar: () => closeModal('adModal'),
     comp: () => agregar('adComp', filaComp({ texto: '' }, '')),
-    enlace: () => agregar('adEnl', filaEnl({}, '')),
+    enlace: v => agregar(v, filaEnl({}, '')),
     quitar: (v, b) => b.closest('.ad-fila').remove(),
     importar,
     importarYa: async () => {
@@ -350,10 +356,26 @@
       const docs = st.tab === 'docs', lugar = $('adPaseOf').value.trim(), f = $('adPaseF').value, detalle = $('adPaseD').value.trim() || null, url = $('adPaseU').value.trim() || null;
       if (!lugar || !f) { $(lugar ? 'adPaseF' : 'adPaseOf').focus(); return; }
       if (!await grabar()) return;   // no perder lo que se haya escrito en la ficha
-      const { error } = docs ? await sb.from('documentos_pases').insert({ documento_id: st.actual.id, oficina: lugar, fecha: f, detalle, url })
+      const ed = st.pase, dato = { [docs ? 'oficina' : 'etapa']: lugar, detalle, url, ...(ed?.primero ? {} : { fecha: f }) };
+      const { error } = ed ? await sb.from(docs ? 'documentos_pases' : 'convenios_avances').update(dato).eq('id', ed.id)
+        : docs ? await sb.from('documentos_pases').insert({ documento_id: st.actual.id, oficina: lugar, fecha: f, detalle, url })
         : await sb.from('convenios_avances').insert({ convenio_id: st.actual.id, etapa: lugar, fecha: f, detalle, url });
       if (error) { alert('No se pudo registrar: ' + error.message); return; }
       if (docs) await sb.from('documentos_std').update({ revisado: hoy() }).eq('id', st.actual.id);
+      reabrir();
+    },
+    editarPase: v => {   // carga el registro en los campos de abajo para corregirlo
+      const docs = st.tab === 'docs', i = st.actual.pases.findIndex(p => p.id === Number(v)), p = st.actual.pases[i];
+      st.pase = { id: p.id, primero: docs && !i };
+      $('adPaseOf').value = docs ? p.oficina : p.etapa; $('adPaseF').value = p.fecha; $('adPaseD').value = p.detalle || ''; $('adPaseU').value = p.url || '';
+      $('adPaseF').disabled = st.pase.primero; $('adPaseF').title = st.pase.primero ? 'Se cambia en "Fecha de inicio"' : '';
+      $('adPaseB').textContent = 'Guardar corrección';
+      $('adPaseOf').focus();
+    },
+    reabrir: async () => {
+      if (!confirm('¿Reabrir la hoja de ruta? Se borra la fecha de fin y vuelve a "En trámite".')) return;
+      const { error } = await sb.from('documentos_std').update({ fecha_atencion: null, revisado: hoy() }).eq('id', st.actual.id);
+      if (error) { alert('No se pudo reabrir: ' + error.message); return; }
       reabrir();
     },
     quitarPase: async v => {
