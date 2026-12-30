@@ -140,7 +140,7 @@
     const fila = (x, celdas) => `<tr><td>${chip(x.estado)}</td>${celdas}<td class="ad-nw">${docs && !x.fecha_atencion && Dir.puedeGestionar(st.dir, x.creado_por)
       ? `<button class="btn-icon-sm" data-acc="revise" data-v="${x.id}" title="Revisé el STD y sigue igual" aria-label="Revisé el STD y sigue igual"><i class="fa-solid fa-check"></i></button>` : ''}<button class="btn-icon-sm" data-acc="abrir" data-v="${x.id}" title="Ver detalle" aria-label="Ver detalle"><i class="fa-solid fa-chevron-right"></i></button></td></tr>`;
     $('adTabla').innerHTML = !l.length ? '<div class="empty-state">No hay registros para mostrar.</div>' : docs
-      ? `<table class="repo-table"><thead><tr><th>Estado</th><th>Hoja de ruta</th><th>Asunto</th><th>Oficina actual</th><th>Inicio</th><th>Atención</th><th>Responsable</th><th>Revisado en STD</th><th></th></tr></thead><tbody>
+      ? `<table class="repo-table"><thead><tr><th>Estado</th><th>Hoja de ruta</th><th>Asunto</th><th>Oficina actual</th><th>Inicio</th><th>Atención</th><th>Responsable</th><th title="Última revisión en el STD">Revisado</th><th></th></tr></thead><tbody>
         ${l.map(d => fila(d, `<td class="ad-nw">${e(d.hoja_ruta)}</td><td class="ad-asunto">${e(d.asunto)}<div class="ad-sub">Inició con ${e([d.tipo, d.documento].filter(Boolean).join(' '))}${clip(d)}</div></td><td>${e(d.oficina)}${d.fecha_atencion ? '' : `<div class="ad-sub">${nDias(d.enOficina)} ahí</div>`}</td><td class="ad-nw">${fecha(d.fecha_ingreso)}<div class="ad-sub">${nDias(d.total)}</div></td><td class="ad-nw">${fecha(d.fecha_atencion)}</td><td>${e(d.responsable)}</td><td class="ad-nw">${d.fecha_atencion ? '—' : d.porRevisar ? `<span class="badge bg-pend">${hace(d.sinRevisar)}</span>` : hace(d.sinRevisar)}</td>`)).join('')}</tbody></table>`
       : `<table class="repo-table"><thead><tr><th>Estado</th><th>Entidad</th><th>Objeto</th><th>Etapa o vigencia</th><th>Compromisos</th><th>Responsable</th><th></th></tr></thead><tbody>
         ${l.map(c => fila(c, `<td>${e(c.entidad)}<div class="ad-sub">${e([c.ciudad, c.tipo].filter(Boolean).join(' · '))}</div></td><td>${e(c.objeto)}<div class="ad-sub">${e(c.clase)}${clip(c)}</div></td><td class="ad-nw">${c.enProceso ? etapaHtml(c) : vigencia(c)}</td><td class="ad-nw">${c.comp.length ? `${c.hechos} de ${c.comp.length}` : '—'}</td><td>${e(c.responsable)}</td>`)).join('')}</tbody></table>`;
@@ -420,7 +420,8 @@
     .ad-linea li::before { content:""; position:absolute; left:-6px; top:4px; width:10px; height:10px; border-radius:50%; background:var(--line-strong); }
     .ad-linea li.ahora::before { background:var(--primary); }
     .ad-linea b { font-weight:500; }
-    .ad-asunto { min-width:200px; }
+    .ad-asunto { min-width:180px; }
+    #adTabla th, #adTabla td { padding-left:10px; padding-right:10px; }
     .ad-x { width:24px; height:24px; vertical-align:middle; }
     .ad-rev { margin:0 0 12px; }
     #adModal .modalCard { max-width:760px; }
