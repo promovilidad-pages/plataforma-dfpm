@@ -635,8 +635,9 @@
   <div class="header-logo">
     <img src="assets/logopmv.webp" alt="PMV" onerror="this.style.display='none'"/>
   </div>
-  <div class="header-title">Panel de Reportes — DFPM</div>
+  <div class="header-title">Panel de Reportes</div>
   <div class="header-sep"></div>
+  <div id="dirSelector"></div>
   <select id="filtroCat">
     <option value="">Todas las categorías</option>
     <option value="Planificación">Planificación</option>
@@ -804,6 +805,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="direcciones.js"></script>
 <script>
 const SUPABASE_URL  = 'https://lnjfnknciydxfgnyhfnf.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxuamZua25jaXlkeGZnbnloZm5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQwNDcxMjQsImV4cCI6MjA4OTYyMzEyNH0.HRkZcoDpAbzO8U36Lo_5E1_i6aA7oWEX5lg4PO6SjlQ';
@@ -821,6 +823,8 @@ const CIUDADES = [
 
 let rawData      = [];
 let ejesData     = [];
+let todasActs    = [];  // todo lo de la base; rawData y ejesData son lo de la dirección elegida
+let todosEjes    = [];
 let filtroCat    = '';
 let currentUser  = null;
 let currentPerfil = null;
@@ -894,8 +898,19 @@ window.addEventListener('DOMContentLoaded', async () => {
     sb.from('ejes').select('*').order('nombre'),
   ]);
 
-  rawData  = (acts  || []).filter(r => r.subactividad && r.subactividad !== '__placeholder__');
-  ejesData = ejes   || [];
+  todasActs = (acts || []).filter(r => r.subactividad && r.subactividad !== '__placeholder__');
+  todosEjes = ejes  || [];
+  Dir.iniciar(currentPerfil);
+  Dir.montar(document.getElementById('dirSelector'), () => {
+    aplicarDireccion();
+    renderAll();
+    // Estas pestañas se dibujan aparte
+    const tab = document.querySelector('.tab-btn.active')?.dataset.tab;
+    if (tab === 'poi') loadPoi();
+    if (tab === 'evidencias') loadEvidencias();
+    if (tab === 'comisiones') loadComisiones();
+  });
+  aplicarDireccion();
 
   document.getElementById('lastUpdate').textContent =
     'Actualizado ' + new Date().toLocaleDateString('es-PE', { day:'2-digit', month:'long', year:'numeric' });
@@ -926,6 +941,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.body.style.opacity = '1';
   document.body.style.transition = 'opacity .2s ease';
 });
+
+function aplicarDireccion() {
+  ({ ejes: ejesData, acts: rawData } = Dir.filtrar(todosEjes, todasActs));
+}
 
 function aplicarModoPoi() {
   // Ocultar todas las pestañas excepto POI, Evidencias POI y Comisiones
@@ -1513,7 +1532,7 @@ function renderPoi() {
 
         messCells += `
           <td style="text-align:center;padding:3px 2px;border-bottom:1px solid var(--ink-10)">
-            <input class="poi-input" type="number" min="0" max="99" data-key="${esc(key)}" value="${p||''}"/>
+            <input class="poi-input" type="number" min="0" max="99" data-key="${esc(key)}" value="${p||''}"${Dir.puedeGrabar(Dir.deEje(eje)) ? '' : ' disabled'}/>
           </td>
           <td style="text-align:center;padding:3px 2px;border-right:2px solid var(--border);border-bottom:1px solid var(--ink-10)">
             <span style="display:inline-block;min-width:20px;padding:2px 5px;border-radius:6px;font-size:12px;font-weight:500;${bg2};color:${e>0&&e>=p&&p>0?'var(--signal-dk)':e>0?'var(--warn)':'var(--muted)'}">${e > 0 ? e : '—'}</span>
@@ -1558,7 +1577,8 @@ async function guardarPoi() {
   btn.disabled = true; btn.innerHTML = 'Guardando...';
   if (overlay) overlay.style.display = 'flex';
 
-  const inputs = document.querySelectorAll('.poi-input');
+  // Solo las celdas de la dirección del usuario: si se manda una ajena, la base rechaza todo el guardado
+  const inputs = document.querySelectorAll('.poi-input:not(:disabled)');
   let errCount = 0;
 
   // Separar en dos grupos: los que hay que guardar (val > 0) y los que hay que borrar (val = 0/vacío)
@@ -1790,7 +1810,7 @@ function renderEvidencias() {
         const ejeEsc  = esc(eje.nombre).replace(/'/g,"\'");
         const hitoEsc = esc(hito.nombre).replace(/'/g,"\'");
 
-        const esPoi = currentPerfil?.rol === 'poi';
+        const esPoi = currentPerfil?.rol === 'poi' || !Dir.puedeGrabar(Dir.deEje(eje));   // solo lectura
         const evidenciaHTML = ev
           ? esPoi
             ? `<a href="${esc(ev.url||'#')}" target="_blank" rel="noopener"
@@ -1883,7 +1903,7 @@ function abrirNuevaEvidencia(ejeNombre, hitoNombre) {
 function abrirEditarEvidencia(id) {
   const ev = evidenciasData.find(e => e.id === id);
   if (!ev) return;
-  const canDelete = currentUser && (ev.creado_por === currentUser.id || currentPerfil?.rol === 'admin');
+  const canDelete = Dir.puedeGestionar(Dir.deEje(todosEjes.find(e => e.nombre === ev.eje_nombre)), ev.creado_por);
   document.getElementById('evId').value          = ev.id;
   document.getElementById('evEjeNombre').value   = ev.eje_nombre;
   document.getElementById('evHitoNombre').value  = ev.hito_nombre;
@@ -1948,7 +1968,7 @@ async function loadComisiones() {
     .eq('es_comision', true)
     .order('fecha_inicio', { ascending: true });
 
-  comisionesData = (data || []).filter(r => r.subactividad !== '__placeholder__');
+  comisionesData = Dir.filtrar(todosEjes, data || []).acts.filter(r => r.subactividad !== '__placeholder__');
 
   poblarSelectorAnioComisiones();
 

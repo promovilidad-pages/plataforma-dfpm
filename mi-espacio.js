@@ -251,9 +251,9 @@
       (perfiles || []).forEach(p => { st.nombres[p.id] = p.nombre; });
     }
     if (st.rol === 'admin') {
-      const { data: us } = await sb.from('perfiles').select('id, nombre, rol')
+      const { data: us } = await sb.from('perfiles').select('id, nombre, rol, direccion')
         .eq('activo', true).in('rol', ['admin', 'director', 'tecnico']).order('nombre');
-      st.usuariosAsignables = us || [];
+      st.usuariosAsignables = (us || []).filter(u => u.rol === 'admin' || u.direccion === 'DFPM');
     }
   }
 

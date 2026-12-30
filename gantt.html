@@ -358,6 +358,7 @@
   <button type="button" class="btn-ctrl active" id="btnToggleEjes" title="Ocultar lista de ejes" aria-pressed="true">
     <i class="fa-solid fa-table-columns"></i> Ejes
   </button>
+  <div id="dirSelector"></div>
   <select id="ganttCategoria">
     <option value="Planificación">Planificación</option>
     <option value="Fortalecimiento">Fortalecimiento</option>
@@ -441,6 +442,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="direcciones.js"></script>
 <script>
 const SUPABASE_URL  = 'https://lnjfnknciydxfgnyhfnf.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxuamZua25jaXlkeGZnbnloZm5mIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQwNDcxMjQsImV4cCI6MjA4OTYyMzEyNH0.HRkZcoDpAbzO8U36Lo_5E1_i6aA7oWEX5lg4PO6SjlQ';
@@ -448,6 +450,8 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
 
 let rawData   = [];
 let ejesData  = [];
+let todasActs = [];  // todo lo de la base; rawData y ejesData son lo de la dirección elegida
+let todosEjes = [];
 let ejeActual = '';
 let soloHitos = false;
 let zoomLevel = 100; // porcentaje
@@ -541,13 +545,22 @@ async function init() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { window.location.href = 'login.html'; return; }
 
-  const [{ data: acts }, { data: ejes }] = await Promise.all([
+  const [{ data: acts }, { data: ejes }, { data: perfil }] = await Promise.all([
     sb.from('actividades').select('*').order('id'),
     sb.from('ejes').select('*').order('nombre'),
+    sb.from('perfiles').select('*').eq('id', session.user.id).maybeSingle(),
   ]);
 
-  rawData  = acts  || [];
-  ejesData = ejes  || [];
+  todasActs = acts || [];
+  todosEjes = ejes || [];
+  Dir.iniciar(perfil);
+  Dir.montar(document.getElementById('dirSelector'), () => {
+    aplicarDireccion();
+    recordarG('eje', '');
+    ejeActual = null;
+    buildEjePanel();
+  });
+  aplicarDireccion();
 
   restaurarGantt();
   buildEjePanel();
@@ -565,11 +578,16 @@ async function init() {
   sb.channel('gantt-cambios')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'actividades' }, async () => {
       const { data } = await sb.from('actividades').select('*').order('id');
-      rawData = data || [];
+      todasActs = data || [];
+      aplicarDireccion();
       buildEjePanel();
       renderGantt();
     })
     .subscribe();
+}
+
+function aplicarDireccion() {
+  ({ ejes: ejesData, acts: rawData } = Dir.filtrar(todosEjes, todasActs));
 }
 
 // ── Panel de ejes ──

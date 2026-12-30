@@ -134,7 +134,7 @@
         <span class="date-badge" id="dateBadge">Cargando...</span>
       </div>
       </div>
-      <div class="header-actions"><button type="button" class="btn-tema" aria-label="Cambiar a modo oscuro" title="Cambiar a modo oscuro"><i class="fa-solid fa-moon"></i></button></div>
+      <div class="header-actions"><div id="dirSelector"></div><button type="button" class="btn-tema" aria-label="Cambiar a modo oscuro" title="Cambiar a modo oscuro"><i class="fa-solid fa-moon"></i></button></div>
     </header>
 
     <!-- VISTA: ACTIVIDADES -->
@@ -227,15 +227,15 @@
               <div style="width:28px;height:28px;border-radius:50%;background:var(--text);color:var(--surface);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">2</div>
               <div>
                 <div style="font-weight:600;font-size:13px;margin-bottom:4px">¡Listo! El perfil se crea automáticamente</div>
-                <div style="font-size:12px;color:var(--text-muted);line-height:1.6">El sistema crea el perfil automáticamente con rol <strong>Técnico</strong> por defecto. El usuario ya puede ingresar con su email y contraseña.</div>
+                <div style="font-size:12px;color:var(--text-muted);line-height:1.6">El sistema crea el perfil automáticamente con rol <strong>Técnico</strong> por defecto. El usuario ya puede ingresar con su email y contraseña, pero solo para ver.</div>
               </div>
             </div>
 
             <div style="display:flex;gap:14px">
               <div style="width:28px;height:28px;border-radius:50%;background:var(--hover);color:var(--text-2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">3</div>
               <div>
-                <div style="font-weight:600;font-size:13px;margin-bottom:4px">Opcional — Cambiar nombre o rol</div>
-                <div style="font-size:12px;color:var(--text-muted);line-height:1.6">Si necesitas cambiar el nombre o asignar un rol distinto (Director, Admin), usa el botón <i class="fa-solid fa-gear"></i> del usuario en la lista de usuarios.</div>
+                <div style="font-weight:600;font-size:13px;margin-bottom:4px">Asignar dirección y rol</div>
+                <div style="font-size:12px;color:var(--text-muted);line-height:1.6">Con el botón <i class="fa-solid fa-gear"></i> del usuario elige su <strong>dirección (DFPM o DGI)</strong>. Hasta entonces solo puede ver. Ahí también cambias su nombre y rol.</div>
               </div>
             </div>
 
@@ -481,7 +481,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
               <div class="manual-pasos">
                 <div class="manual-paso"><span class="paso-num">1</span><span>Ve a <strong>supabase.com → Authentication → Users → Add user</strong>.</span></div>
                 <div class="manual-paso"><span class="paso-num">2</span><span>Ingresa email y contraseña y marca <strong>Auto Confirm User</strong>.</span></div>
-                <div class="manual-paso"><span class="paso-num">3</span><span>El perfil se crea automáticamente con rol <strong>Técnico</strong>. Desde la plataforma puedes cambiar nombre y rol con el botón <strong><i class="fa-solid fa-gear"></i></strong>.</span></div>
+                <div class="manual-paso"><span class="paso-num">3</span><span>El perfil se crea automáticamente con rol <strong>Técnico</strong>. Con el botón <strong><i class="fa-solid fa-gear"></i></strong> asígnale su <strong>dirección</strong> (DFPM o DGI): sin ella solo puede ver.</span></div>
               </div>
 
               <div class="manual-subtitulo">Roles disponibles</div>
@@ -492,11 +492,15 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
                 </div>
                 <div style="display:flex;gap:12px;align-items:flex-start">
                   <span style="background:#EFF6FF;color:#1E40AF;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap">Director</span>
-                  <span style="font-size:13px">Puede ver todo y editar las actividades que creó.</span>
+                  <span style="font-size:13px">Ve todo. Edita y elimina todo lo de su dirección (DFPM o DGI).</span>
                 </div>
                 <div style="display:flex;gap:12px;align-items:flex-start">
                   <span style="background:var(--signal-lt);color:var(--signal-dk);padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap">Técnico</span>
-                  <span style="font-size:13px">Puede crear actividades y editar o eliminar solo las que él mismo creó.</span>
+                  <span style="font-size:13px">Ve todo. Crea en su dirección (DFPM o DGI) y edita o elimina solo lo que él mismo creó.</span>
+                </div>
+                <div style="display:flex;gap:12px;align-items:flex-start">
+                  <span style="background:var(--warn-bg);color:var(--warn);padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap">Ejecutivo</span>
+                  <span style="font-size:13px">Ve todo, de ambas direcciones. No edita nada.</span>
                 </div>
               </div>
 
@@ -674,6 +678,16 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
             <option value="tecnico">Técnico</option>
             <option value="director">Director</option>
             <option value="admin">Admin</option>
+            <option value="ejecutivo">Ejecutivo (ve todo, no edita)</option>
+            <option value="poi">POI (solo reportes)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Dirección</label>
+          <select id="uDireccion">
+            <option value="">Sin asignar (solo lectura)</option>
+            <option value="DFPM">DFPM</option>
+            <option value="DGI">DGI</option>
           </select>
         </div>
         <div class="form-group">
@@ -709,6 +723,13 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
         <div class="form-group span2">
           <label>Nombre del Eje *</label>
           <input type="text" id="ejeNombre" required placeholder="Nombre de la estrategia o proyecto"/>
+        </div>
+        <div class="form-group span2">
+          <label>Dirección</label>
+          <select id="ejeDireccion">
+            <option value="DFPM">DFPM</option>
+            <option value="DGI">DGI</option>
+          </select>
         </div>
         <div class="form-group span2" id="ejetipoGroup">
           <label>Categoría</label>
@@ -855,7 +876,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
         </div>
         <div class="form-group">
           <label>Dirección</label>
-          <input type="text" id="fDireccion" placeholder="Ej: DFPM"/>
+          <input type="text" id="fDireccion" readonly placeholder="Se toma del eje" title="Se toma del eje de trabajo"/>
         </div>
         <div class="form-group">
           <label>Fecha inicio</label>
@@ -1110,6 +1131,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="direcciones.js"></script>
 <script src="saludo.js"></script>
 <script src="app.js"></script>
 <script src="ayuda-memoria.js"></script>

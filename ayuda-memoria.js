@@ -34,8 +34,8 @@
   const MODOS = {
     eje:    { tabla: 'ayudas_memoria',        clave: 'eje_id',
               vacio: 'Este eje aún no tiene ayuda memoria.',
-              sinPermiso: 'Solo el administrador o quien creó el eje puede crearla.',
-              quienEdita: 'Solo el administrador o quien creó el eje puede editar.' },
+              sinPermiso: 'Solo el administrador, el director o quien creó el eje puede crearla.',
+              quienEdita: 'Solo el administrador, el director o quien creó el eje puede editar.' },
     ciudad: { tabla: 'ayudas_memoria_ciudad', clave: 'ciudad_id',
               vacio: 'Esta ciudad aún no tiene ayuda memoria.',
               sinPermiso: 'Solo el responsable de la ciudad o el administrador puede crearla.',
@@ -156,8 +156,8 @@
       const { data: { user } } = await sb.auth.getUser();
       st.usuario = user;
       const [resPerfil, resEje] = await Promise.all([
-        sb.from('perfiles').select('nombre, rol').eq('id', user?.id).maybeSingle(),
-        sb.from('ejes').select('id, nombre, creado_por, url_ayuda').eq('nombre', nombreEje).maybeSingle(),
+        sb.from('perfiles').select('nombre, rol, direccion').eq('id', user?.id).maybeSingle(),
+        sb.from('ejes').select('id, nombre, creado_por, url_ayuda, direccion').eq('nombre', nombreEje).maybeSingle(),
       ]);
       st.perfil = resPerfil.data || null;
       st.eje = resEje.data || null;
@@ -168,7 +168,9 @@
       const resAM = await sb.from('ayudas_memoria').select('*').eq('eje_id', st.eje.id).maybeSingle();
       if (resAM.error) throw resAM.error;
       st.registro = resAM.data || null;
-      st.puedeEditar = st.perfil?.rol === 'admin' || (user && st.eje.creado_por === user.id);
+      // Admin: todas. Director y creador del eje: solo si el eje es de su dirección (DFPM / DGI).
+      st.puedeEditar = st.perfil?.rol === 'admin' || (user && st.perfil?.direccion === st.eje.direccion &&
+        st.perfil?.rol !== 'ejecutivo' && (st.perfil?.rol === 'director' || st.eje.creado_por === user.id));
       render();
     } catch (err) {
       document.getElementById('amBody').innerHTML =

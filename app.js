@@ -24,6 +24,8 @@ let repoData      = [];
 let reunionesData = [];  // reuniones por eje
 let ejesData      = [];  // catálogo de ejes
 let hitosData     = [];  // catálogo de hitos
+let todasActs     = [];  // todo lo que llegó de la base; rawData y ejesData son lo de la dirección elegida
+let todosEjes     = [];
 let editingId     = null;
 let currentView   = 'actividades';
 let categoriaSeleccionada = 'Planificación';
@@ -53,6 +55,7 @@ window.addEventListener('DOMContentLoaded', async () => {
       window.mostrarSaludo(currentPerfil?.nombre || currentUser.email.split('@')[0], currentPerfil?.rol || 'tecnico');
     } catch (e) { /* sin saludo */ }
   }
+  Dir.montar(document.getElementById('dirSelector'), cambiarDireccion);
   bindNav();
   bindEvents();
   restaurarCategoriaYEje();
@@ -97,7 +100,11 @@ async function loadPerfil() {
   const rol    = data?.rol    || 'tecnico';
 
   document.getElementById('userName').textContent  = nombre;
-  document.getElementById('userRole').textContent  = rol.charAt(0).toUpperCase() + rol.slice(1);
+  document.getElementById('userRole').textContent  = rolLabel(rol) +
+    (['admin','ejecutivo'].includes(rol) ? '' : ' · ' + (data?.direccion || 'Sin dirección (solo lectura)'));
+  Dir.iniciar(data);
+  // "Mi espacio" es por ciudades y convenios: solo DFPM
+  document.querySelector('.nav-item[data-view="miespacio"]').classList.toggle('hidden', !Dir.usaMiEspacio());
   document.getElementById('userAvatar').textContent = nombre.charAt(0).toUpperCase();
 
   // Mostrar sección de usuarios solo a admin
@@ -163,6 +170,7 @@ function restaurarVista() {
   const v = recordado('vista');
   if (!v || v === 'actividades' || !VISTAS_VALIDAS.includes(v)) return;
   if (v === 'usuarios' && currentPerfil?.rol !== 'admin') return;
+  if (v === 'miespacio' && !Dir.usaMiEspacio()) return;
   try { switchView(v); } catch (e) { /* si falla, se queda en Ejes de Trabajo */ }
 }
 
@@ -190,6 +198,7 @@ function switchView(view) {
 
   const filters = document.getElementById('sidebarFilters');
   filters.style.display = view === 'actividades' ? 'block' : 'none';
+  document.getElementById('dirSelector').classList.toggle('hidden', !['actividades','repositorio'].includes(view));
 
   if (view === 'miespacio' && window.MiEspacio) MiEspacio.cargar();
   if (view === 'repositorio') loadRepositorio();
@@ -239,7 +248,7 @@ function estadoEmoji(e) {
 }
 
 function rolLabel(r) {
-  const m = { admin:'Administrador', director:'Director', tecnico:'Técnico' };
+  const m = { admin:'Administrador', director:'Director', tecnico:'Técnico', ejecutivo:'Ejecutivo', poi:'POI' };
   return m[r] || r;
 }
 
@@ -453,9 +462,24 @@ async function loadActividades() {
   } catch(err) {
     console.error('loadActividades error:', err);
   }
+  todasActs = rawData;
+  todosEjes = ejesData;
+  aplicarDireccion();
+}
+
+// ========= DIRECCIÓN (DFPM / DGI / Todas) =========
+function aplicarDireccion() {
+  ({ ejes: ejesData, acts: rawData } = Dir.filtrar(todosEjes, todasActs));
   populateSelects();
   applyFilters();
 }
+function cambiarDireccion() {
+  ejeSeleccionado = null;
+  recordar('eje', null);
+  aplicarDireccion();
+  if (currentView === 'repositorio') renderRepo(repoVisible());
+}
+function dirDeEje(nombre) { return Dir.deEje(todosEjes.find(e => e.nombre === nombre)); }
 
 // ========= SELECTS DINÁMICOS =========
 function populateSelects() {
@@ -516,9 +540,16 @@ function renderList() {
   const data = filteredData.filter(r => r.subactividad && r.subactividad !== '__placeholder__');
 
   if (!data.length) {
-    list.innerHTML = `<div class="empty-state">No se encontraron actividades con estos filtros.</div>`;
-    document.getElementById('countBadge').textContent = '0 Actividades';
-    return;
+    // Si la dirección aún no tiene actividades (ej. DGI recién empieza) se muestran sus ejes vacíos o el botón para crear
+    const sinDatos = !rawData.some(r => r.subactividad && r.subactividad !== '__placeholder__');
+    if (!sinDatos || !ejesData.length) {
+      list.innerHTML = sinDatos
+        ? `<div class="empty-state">${Dir.actual ? Dir.actual + ' todavía' : 'Todavía'} no tiene ejes de trabajo.
+            ${Dir.paraCrear() ? '<div style="margin-top:12px"><button class="btn-primary btn-sm" onclick="abrirNuevaEstrategia()">+ Nueva estrategia</button></div>' : ''}</div>`
+        : `<div class="empty-state">No se encontraron actividades con estos filtros.</div>`;
+      document.getElementById('countBadge').textContent = '0 Actividades';
+      return;
+    }
   }
 
   // Agrupar por Actividad General — incluir ejes del catálogo aunque estén vacíos
@@ -577,7 +608,7 @@ function renderList() {
     const isActive = actName === ejeSeleccionado;
     return `
       <div class="eje-card${isActive?' active':''}" data-eje="${esc(actName)}" onclick="selectEje('${esc(actName).replace(/'/g,"\'")}')">
-        <div class="eje-card-title">${esc(actName)}</div>
+        <div class="eje-card-title">${esc(actName)}${Dir.actual ? '' : ' ' + Dir.chip(dirDeEje(actName))}</div>
         <div class="eje-bar-wrap"><div class="eje-bar" style="width:${pct}%"></div></div>
         <div class="eje-card-meta">
           <span class="eje-pct">${pct}%</span>
@@ -594,17 +625,20 @@ function renderList() {
     `;
 
     }).join('');
-    return `
+    return (Dir.paraCrear() ? `
       <button class="btn-nueva-eje" onclick="abrirNuevaEstrategia()" title="Nueva estrategia">
         <i class="fa-solid fa-plus"></i> Nueva estrategia
       </button>
-    ` + cardsHTML;
+    ` : '') + cardsHTML;
   };
 
   // ── Generar HTML panel derecho ──
   const buildRightHTML = (actName) => {
     if (!actName || !byAct.has(actName)) return `<div class="empty-state">Selecciona un eje de la izquierda.</div>`;
 
+    const dirEje     = dirDeEje(actName);
+    const puedeCrear = Dir.puedeGrabar(dirEje);
+    const puedeConfigEje = Dir.puedeGestionar(dirEje, ejesData.find(e => e.nombre === actName)?.creado_por);
     const allRows = byAct.get(actName) || [];
     const rows = allRows.filter(r => r.subactividad !== '__placeholder__');
     const hitosDelEje = hitosData.filter(h => h.eje_nombre === actName);
@@ -612,11 +646,11 @@ function renderList() {
     if (!rows.length && !hitosDelEje.length) return `
       <div class="eje-right-header">
         <div><div class="eje-right-title">${esc(actName)}</div>
-        <div class="eje-right-sub" style="color:var(--text-muted)">Sin hitos aún. Usa el botón Hito para agregar.</div></div>
+        <div class="eje-right-sub" style="color:var(--text-muted)">Sin hitos aún.${puedeCrear ? ' Usa el botón Hito para agregar.' : ''}</div></div>
         <div style="display:flex;gap:6px">
-          <button class="btn-add-inline" data-eje="${esc(actName)}" onclick="abrirNuevoHito(this.dataset.eje)"><i class="fa-solid fa-plus"></i> Hito</button>
+          ${puedeCrear ? `<button class="btn-add-inline" data-eje="${esc(actName)}" onclick="abrirNuevoHito(this.dataset.eje)"><i class="fa-solid fa-plus"></i> Hito</button>` : Dir.chipSoloLectura()}
           <button class="btn-add-inline" title="Ayuda memoria del eje" data-eje="${esc(actName)}" onclick="AyudaMemoria.abrir(this.dataset.eje)"><i class="fa-solid fa-file-lines" style="color:var(--blue)"></i> Ayuda memoria</button>
-          <button class="btn-eje-action" style="opacity:1;font-size:14px" data-eje="${esc(actName)}" onclick="abrirConfigEje(this.dataset.eje)"><i class="fa-solid fa-gear"></i></button>
+          ${puedeConfigEje ? `<button class="btn-eje-action" style="opacity:1;font-size:14px" data-eje="${esc(actName)}" onclick="abrirConfigEje(this.dataset.eje)"><i class="fa-solid fa-gear"></i></button>` : ''}
         </div>
       </div>`;
     const comp = rows.filter(r=>(r.estado||'').includes('Completado')).length;
@@ -657,7 +691,7 @@ function renderList() {
 
         const emptyHito = !realTasks.length ? `
           <div class="eje-task" style="color:var(--text-muted);font-style:italic;cursor:default">
-            Sin actividades. Usa + para agregar.
+            Sin actividades.${puedeCrear ? ' Usa + para agregar.' : ''}
           </div>` : '';
         const tasksHTML = (emptyHito ? [emptyHito] : []).concat(realTasks.map(row => {
           if (!row.subactividad) return '';
@@ -687,10 +721,10 @@ function renderList() {
               <span>${esc(hitoName)}</span>
               <div style="display:flex;align-items:center;gap:6px">
                 <span class="shPct" style="font-size:11px;padding:2px 8px">${pctH}%</span>
-                <button class="btn-add-inline btn-add-sm" title="Nueva actividad en este hito"
+                ${puedeCrear ? `<button class="btn-add-inline btn-add-sm" title="Nueva actividad en este hito"
                   data-eje="${esc(actName)}" data-hito="${esc(hitoName)}"
-                  onclick="event.stopPropagation();abrirNuevaActividad(this.dataset.eje, this.dataset.hito)"><i class="fa-solid fa-plus"></i></button>
-                ${(currentPerfil?.rol==='admin' || hitosData.find(h=>h.eje_nombre===actName&&h.nombre===hitoName)?.creado_por===currentUser?.id) ? `
+                  onclick="event.stopPropagation();abrirNuevaActividad(this.dataset.eje, this.dataset.hito)"><i class="fa-solid fa-plus"></i></button>` : ''}
+                ${Dir.puedeGestionar(dirEje, hitosData.find(h=>h.eje_nombre===actName&&h.nombre===hitoName)?.creado_por) ? `
                 <button class="btn-eje-action" style="opacity:1;padding:2px 6px;font-size:13px"
                   title="Configurar hito"
                   data-eje="${esc(actName)}" data-hito="${esc(hitoName)}"
@@ -713,16 +747,16 @@ function renderList() {
           ${proc ? `<span class="badge bg-proc">${proc} en proceso</span>` : ''}
           ${pend ? `<span class="badge bg-pend">${pend} pendiente${pend>1?'s':''}</span>` : ''}
           ${bloq ? `<span class="badge" style="background:var(--red-lt);color:var(--red)">${bloq} bloqueada${bloq>1?'s':''}</span>` : ''}
-          <button class="btn-add-inline" title="Nuevo hito"
+          ${puedeCrear ? `<button class="btn-add-inline" title="Nuevo hito"
                 data-eje="${esc(actName)}"
-                onclick="event.stopPropagation();abrirNuevoHito(this.dataset.eje)"><i class="fa-solid fa-plus"></i> Hito</button>
+                onclick="event.stopPropagation();abrirNuevoHito(this.dataset.eje)"><i class="fa-solid fa-plus"></i> Hito</button>` : Dir.chipSoloLectura()}
           <button class="btn-add-inline" title="Reuniones del eje"
             data-eje="${esc(actName)}"
             onclick="event.stopPropagation();togglePanelReuniones(this.dataset.eje)"><i class="fa-solid fa-calendar-days" style="color:var(--blue)"></i> Reuniones</button>
           <button class="btn-add-inline" title="Ayuda memoria del eje"
             data-eje="${esc(actName)}"
             onclick="event.stopPropagation();AyudaMemoria.abrir(this.dataset.eje)"><i class="fa-solid fa-file-lines" style="color:var(--blue)"></i> Ayuda memoria</button>
-          ${(currentPerfil?.rol==='admin' || ejesData.find(e=>e.nombre===actName)?.creado_por===currentUser?.id) ? `
+          ${puedeConfigEje ? `
           <button class="btn-eje-action" style="opacity:1;font-size:14px"
                 title="Configurar eje"
                 data-eje="${esc(actName)}"
@@ -784,6 +818,7 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
   const nombreOriginal = document.getElementById('ejeNombreOriginal').value.trim();
   const nuevoNombre    = document.getElementById('ejeNombre').value.trim();
   const tipo           = document.getElementById('ejeTipo').value;
+  const direccion      = document.getElementById('ejeDireccion').value;
   // Nota: los enlaces antiguos (url_ayuda / url_ficha) ya no se editan aquí; se conservan tal como están.
   // La ayuda memoria ahora se llena dentro de la plataforma (ayuda-memoria.js).
 
@@ -793,7 +828,7 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
   if (nombreOriginal) {
     // Actualizar nombre y categoría en tabla ejes (los enlaces antiguos no se tocan)
     ({ error } = await sb.from('ejes')
-      .update({ nombre: nuevoNombre, tipo: tipo })
+      .update({ nombre: nuevoNombre, tipo: tipo, direccion })
       .eq('nombre', nombreOriginal));
     if (error) { alert('Error: ' + error.message); btn.disabled=false; btn.textContent='Guardar eje'; hideSavingOverlay(); return; }
     // Actualizar actividades solo si cambió el nombre
@@ -829,6 +864,7 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
     ({ error } = await sb.from('ejes').insert({
       nombre:    nuevoNombre,
       tipo:      tipo,
+      direccion: direccion,
       creado_por: currentUser.id,
     }));
     if (!error) {
@@ -850,6 +886,7 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
   hideSavingOverlay();
   if (error) { alert('Error: ' + error.message); return; }
 
+  if (Dir.actual && Dir.actual !== direccion) Dir.poner(direccion);   // para que el eje guardado quede a la vista
   ejeSeleccionado = nuevoNombre;
   // Restaurar modal para próxima edición
   document.querySelector('#ejeModal .modalTitle').textContent = 'Configurar Eje de Trabajo';
@@ -880,9 +917,7 @@ function openDetail(row) {
   editingId = row.id;
 
   // Mostrar/ocultar botones según si el usuario es dueño o admin
-  const esAdmin  = currentPerfil?.rol === 'admin';
-  const esDuenio = row.creado_por === currentUser?.id;
-  const puedeEditar = esAdmin || esDuenio;
+  const puedeEditar = Dir.puedeGestionar(dirDeEje(row.actividad_general), row.creado_por);
   document.getElementById('btnEditActividad').style.display   = puedeEditar ? '' : 'none';
   document.getElementById('btnDeleteActividad').style.display = puedeEditar ? '' : 'none';
   document.getElementById('dSub').textContent    = row.subactividad || '—';
@@ -930,6 +965,7 @@ function openDetail(row) {
 
 // ========= NUEVA ESTRATEGIA (desde panel izquierdo) =========
 window.abrirNuevaEstrategia = function() {
+  prepararDireccionEje(Dir.paraCrear() || 'DFPM');
   document.getElementById('ejeNombreOriginal').value = '';
   document.getElementById('ejeNombre').value         = '';
   document.getElementById('ejeTipo').value           = categoriaSeleccionada || 'Planificación';
@@ -939,6 +975,13 @@ window.abrirNuevaEstrategia = function() {
   document.getElementById('ejetipoGroup').style.display = 'none';
   openModal('ejeModal');
 };
+
+// Solo el admin elige la dirección de un eje; los demás crean siempre en la suya
+function prepararDireccionEje(dir) {
+  const sel = document.getElementById('ejeDireccion');
+  sel.value = dir;
+  sel.disabled = currentPerfil?.rol !== 'admin';
+}
 
 // ========= NUEVO HITO (desde panel derecho de una estrategia) =========
 window.abrirNuevoHito = function(actividadGeneral) {
@@ -995,7 +1038,8 @@ window.abrirNuevaActividad = function(actividadGeneral, hito) {
   setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 50);
 };
 function populateFormSelects(actividadSeleccionada = '', hitoSeleccionado = '') {
-  const acts = ejesData.map(e => e.nombre)
+  // Solo ejes donde el usuario puede grabar
+  const acts = ejesData.filter(e => Dir.puedeGrabar(Dir.deEje(e))).map(e => e.nombre)
     .sort((a,b) => a.localeCompare(b,'es',{sensitivity:'base'}));
 
   const selAct = document.getElementById('fActividadGeneral');
@@ -1008,11 +1052,15 @@ function populateFormSelects(actividadSeleccionada = '', hitoSeleccionado = '') 
 
   // Cargar hitos del eje actual con el hito pre-seleccionado
   updateHitoSelect(actividadSeleccionada, hitoSeleccionado);
+  // La dirección de la actividad es siempre la de su eje
+  const ponerDireccion = eje => { document.getElementById('fDireccion').value = eje ? dirDeEje(eje) : ''; };
+  ponerDireccion(actividadSeleccionada);
 
   // Activar evento cascada DESPUÉS de inicializar
   selAct.onchange = () => {
     const val = selAct.value;
     updateHitoSelect(val, '');
+    ponerDireccion(val);
   };
 }
 
@@ -1435,10 +1483,17 @@ async function loadRepositorio() {
   sel.innerHTML = '<option value="">Tipo (Todos)</option>' + tipos.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
   if (cur) sel.value = cur;
 
-  renderRepo(repoData);
+  renderRepo(repoVisible());
+}
+
+// Documentos de la dirección elegida y del tipo filtrado
+function repoVisible() {
+  const tipo = document.getElementById('repoFiltroTipo').value;
+  return repoData.filter(r => (!Dir.actual || Dir.deEje(r) === Dir.actual) && (!tipo || r.tipo === tipo));
 }
 
 function renderRepo(rows) {
+  document.getElementById('btnNuevoDoc').classList.toggle('hidden', !Dir.paraCrear());
   const el = document.getElementById('repoList');
   if (!rows.length) {
     el.innerHTML = `<div class="empty-state">No hay documentos en el repositorio.</div>`;
@@ -1473,11 +1528,12 @@ function renderRepo(rows) {
               ${r.enlace
                 ? `<a href="${esc(r.enlace)}" target="_blank" rel="noopener" class="link-ext">${esc(r.titulo)}</a>`
                 : esc(r.titulo)}
+              ${Dir.actual ? '' : Dir.chip(Dir.deEje(r))}
             </td>
             <td><span class="muted-text">${esc(r.participantes||'—')}</span></td>
             <td class="comment-cell">${esc(r.comentarios||'—')}</td>
             <td>
-              <button class="btn-icon-sm" onclick="openRepoEdit(${r.id})" title="Configurar"><i class="fa-solid fa-gear"></i></button>
+              ${Dir.puedeGrabar(Dir.deEje(r)) ? `<button class="btn-icon-sm" onclick="openRepoEdit(${r.id})" title="Configurar"><i class="fa-solid fa-gear"></i></button>` : ''}
             </td>
           </tr>
         `).join('')}
@@ -1510,7 +1566,7 @@ window.eliminarRepo = async function(id, titulo) {
     return;
   }
   if (!data || data.length === 0) {
-    alert('No tenés permiso para eliminar documentos del repositorio.\nSolo un administrador puede hacerlo.');
+    alert('No tenés permiso para eliminar documentos del repositorio.\nSolo un administrador o el director de esa dirección puede hacerlo.');
     return;
   }
   await loadRepositorio();
@@ -1541,7 +1597,7 @@ document.getElementById('repoForm').addEventListener('submit', async (e) => {
   if (id) {
     ({ error } = await sb.from('repositorio').update(payload).eq('id', id));
   } else {
-    ({ error } = await sb.from('repositorio').insert(payload));
+    ({ error } = await sb.from('repositorio').insert({ ...payload, direccion: Dir.paraCrear() || 'DFPM' }));
   }
   if (error) { alert('Error: ' + error.message); return; }
   closeModal('repoModal');
@@ -1839,18 +1895,19 @@ async function loadUsuarios() {
   const list = document.getElementById('usuariosList');
   if (!data?.length) { list.innerHTML = `<div class="empty-state">Sin usuarios registrados.</div>`; return; }
 
-  const rolLabel = { admin: 'Admin', director: 'Director', tecnico: 'Técnico' };
-  const rolStyle = { admin: 'background:var(--bad-bg);color:var(--bad)', director: 'background:var(--primary-soft);color:var(--primary-ink)', tecnico: 'background:var(--ok-bg);color:var(--ok)' };
+  const rolLabel = { admin: 'Admin', director: 'Director', tecnico: 'Técnico', ejecutivo: 'Ejecutivo', poi: 'POI' };
+  const rolStyle = { admin: 'background:var(--bad-bg);color:var(--bad)', director: 'background:var(--primary-soft);color:var(--primary-ink)', tecnico: 'background:var(--ok-bg);color:var(--ok)', ejecutivo: 'background:var(--warn-bg);color:var(--warn)' };
 
   list.innerHTML = `
     <table class="repo-table">
-      <thead><tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Estado</th><th style="width:60px"></th></tr></thead>
+      <thead><tr><th>Nombre</th><th>Email</th><th>Rol</th><th>Dirección</th><th>Estado</th><th style="width:60px"></th></tr></thead>
       <tbody>
         ${data.map(u => `
           <tr style="${u.activo === false ? 'opacity:0.5' : ''}">
             <td><strong>${esc(u.nombre)}</strong></td>
             <td class="muted-text">${esc(u.email)}</td>
             <td><span class="tipo-chip" style="${rolStyle[u.rol]||''}">${rolLabel[u.rol]||u.rol}</span></td>
+            <td>${['admin','ejecutivo'].includes(u.rol) ? '<span class="muted-text">Ambas</span>' : u.direccion ? Dir.chip(u.direccion) : '<span class="badge bg-pend">Sin asignar</span>'}</td>
             <td>
               <span style="font-size:12px;font-weight:600;color:${u.activo === false ? 'var(--red)' : 'var(--signal-dk)'}">
                 ${u.activo === false ? '<span class="badge bg-block">Desactivado</span>' : '<span class="badge bg-comp">Activo</span>'}
@@ -1878,6 +1935,7 @@ window.abrirConfigUsuario = function(uid) {
     document.getElementById('uNombre').value        = data.nombre || '';
     document.getElementById('uEmail').value         = data.email || '';
     document.getElementById('uRol').value           = data.rol || 'tecnico';
+    document.getElementById('uDireccion').value     = data.direccion || '';
     document.getElementById('uActivo').value        = data.activo === false ? '0' : '1';
     document.getElementById('usuarioModalSub').textContent = data.email;
     openModal('usuarioModal');
@@ -1890,8 +1948,9 @@ document.getElementById('usuarioForm').addEventListener('submit', async (e) => {
   const nombre = document.getElementById('uNombre').value.trim();
   const rol    = document.getElementById('uRol').value;
   const activo = document.getElementById('uActivo').value === '1';
+  const direccion = document.getElementById('uDireccion').value || null;
 
-  const { error } = await sb.from('perfiles').update({ nombre, rol, activo }).eq('id', uid);
+  const { error } = await sb.from('perfiles').update({ nombre, rol, activo, direccion }).eq('id', uid);
   if (error) { alert('Error: ' + error.message); return; }
   closeModal('usuarioModal');
   await loadUsuarios();
@@ -2247,10 +2306,7 @@ function bindEvents() {
   });
   document.getElementById('btnCancelUsuario')?.addEventListener('click', () => closeModal('usuarioModal'));
 
-  document.getElementById('repoFiltroTipo').addEventListener('change', e => {
-    const tipo = e.target.value;
-    renderRepo(tipo ? repoData.filter(r => r.tipo === tipo) : repoData);
-  });
+  document.getElementById('repoFiltroTipo').addEventListener('change', () => renderRepo(repoVisible()));
 
   document.getElementById('ganttView').addEventListener('change', renderGantt);
   document.getElementById('ganttActividad').addEventListener('change', () => {
@@ -2298,6 +2354,7 @@ window.abrirConfigEje = function(nombreActual) {
   document.getElementById('ejeNombreOriginal').value = nombreActual;
   document.getElementById('ejeNombre').value         = nombreActual;
   const ejeActual = ejesData.find(e => e.nombre === nombreActual);
+  prepararDireccionEje(Dir.deEje(ejeActual));
   document.getElementById('ejeTipo').value = ejeActual?.tipo || 'Planificación';
   document.getElementById('ejetipoGroup').style.display = '';
   document.getElementById('ejeModalSub').textContent = `${count} actividad${count!==1?'es':''} en este eje`;
@@ -2438,8 +2495,7 @@ window.togglePanelReuniones = async function(ejeNombre) {
 };
 
 function renderPanelReuniones(panel, ejeNombre, rows) {
-  const canDelete = (r) =>
-    currentPerfil?.rol === 'admin' || r.creado_por === currentUser?.id;
+  const puedeCrear = Dir.puedeGrabar(dirDeEje(ejeNombre));
 
   const filas = rows.length
     ? rows.map(r => `
@@ -2453,8 +2509,8 @@ function renderPanelReuniones(panel, ejeNombre, rows) {
             : '—'}
         </td>
         <td>
-          <button class="btn-icon-sm" title="Editar reunión"
-              onclick="abrirEditarReunion(${r.id})"><i class="fa-solid fa-gear"></i></button>
+          ${puedeCrear ? `<button class="btn-icon-sm" title="Editar reunión"
+              onclick="abrirEditarReunion(${r.id})"><i class="fa-solid fa-gear"></i></button>` : ''}
         </td>
       </tr>`).join('')
     : `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:12px">Sin reuniones registradas aún.</td></tr>`;
@@ -2463,8 +2519,8 @@ function renderPanelReuniones(panel, ejeNombre, rows) {
     <div class="panel-reuniones-inner">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
         <span style="font-weight:500;font-size:14px;color:var(--text)"><i class="fa-solid fa-calendar-days" style="color:var(--blue)"></i> Reuniones — ${esc(ejeNombre)}</span>
-        <button class="btn-add-inline"
-          onclick="abrirModalReunion('${esc(ejeNombre).replace(/'/g,"\'")}')"><i class="fa-solid fa-plus"></i> Agregar reunión</button>
+        ${puedeCrear ? `<button class="btn-add-inline"
+          onclick="abrirModalReunion('${esc(ejeNombre).replace(/'/g,"\'")}')"><i class="fa-solid fa-plus"></i> Agregar reunión</button>` : ''}
       </div>
       <table class="repo-table" style="font-size:12px">
         <thead><tr>
@@ -2495,7 +2551,7 @@ window.abrirModalReunion = function(ejeNombre) {
 window.abrirEditarReunion = function(id) {
   const r = reunionesData.find(x => x.id === id);
   if (!r) return;
-  const canDelete = currentPerfil?.rol === 'admin' || r.creado_por === currentUser?.id;
+  const canDelete = Dir.puedeGestionar(dirDeEje(r.eje_nombre), r.creado_por);
   document.getElementById('reunionId').value        = r.id;
   document.getElementById('reunionEjeNombre').value = r.eje_nombre;
   document.getElementById('reunionNombre').value    = r.nombre || '';
@@ -2593,10 +2649,8 @@ window.eliminarEje = async function(nombreEje) {
   // Chequeo de permiso ANTES de borrar nada, para no dejar borrados a medias
   const { data: ejeRow, error: ejeCheckError } = await sb.from('ejes').select('creado_por').eq('nombre', nombreEje).maybeSingle();
   if (ejeCheckError) { alert('Error: ' + ejeCheckError.message); return; }
-  const esAdmin = currentPerfil?.rol === 'admin';
-  const esDuenio = ejeRow?.creado_por === currentUser?.id;
-  if (!esAdmin && !esDuenio) {
-    alert('No tenés permiso para eliminar este eje.\nSolo el usuario que lo creó o un administrador pueden hacerlo.');
+  if (!Dir.puedeGestionar(dirDeEje(nombreEje), ejeRow?.creado_por)) {
+    alert('No tenés permiso para eliminar este eje.\nSolo pueden hacerlo quien lo creó, el director de esa dirección o un administrador.');
     return;
   }
 
@@ -2641,10 +2695,8 @@ window.eliminarHito = async function(actividadGeneral, nombreHito) {
   // Chequeo de permiso ANTES de borrar nada
   const { data: hitoRow, error: hitoCheckError } = await sb.from('hitos').select('creado_por').eq('eje_nombre', actividadGeneral).eq('nombre', nombreHito).maybeSingle();
   if (hitoCheckError) { alert('Error: ' + hitoCheckError.message); return; }
-  const esAdmin = currentPerfil?.rol === 'admin';
-  const esDuenio = hitoRow?.creado_por === currentUser?.id;
-  if (!esAdmin && !esDuenio) {
-    alert('No tenés permiso para eliminar este hito.\nSolo el usuario que lo creó o un administrador pueden hacerlo.');
+  if (!Dir.puedeGestionar(dirDeEje(actividadGeneral), hitoRow?.creado_por)) {
+    alert('No tenés permiso para eliminar este hito.\nSolo pueden hacerlo quien lo creó, el director de esa dirección o un administrador.');
     return;
   }
 
