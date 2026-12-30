@@ -138,7 +138,7 @@
       .filter(x => (!st.estado || (st.estado === 'Por revisar' ? x.porRevisar : x.estado === st.estado)) &&
         (!q || norm([x.hoja_ruta, x.origen, x.asunto, x.documento, x.oficina, x.entidad, x.ciudad, x.objeto, x.etapa, x.responsable, x.tipo, x.clase].join(' ')).includes(q)))
       .sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado) || (docs ? b.enOficina - a.enOficina : (a.faltan ?? 1e6) - (b.faltan ?? 1e6)));
-    const fila = (x, celdas) => `<tr><td>${chip(x.estado)}</td>${celdas}<td class="ad-nw">${docs && !x.fecha_atencion && Dir.puedeGestionar(st.dir, x.creado_por)
+    const fila = (x, celdas) => `<tr><td>${chip(x.estado)}</td>${celdas}<td class="ad-nw">${docs && !x.fecha_atencion && Dir.puedeGrabar(st.dir)
       ? `<button class="btn-icon-sm" data-acc="revise" data-v="${x.id}" title="Revisé el STD y sigue igual" aria-label="Revisé el STD y sigue igual"><i class="fa-solid fa-check"></i></button>` : ''}<button class="btn-icon-sm" data-acc="abrir" data-v="${x.id}" title="Ver detalle" aria-label="Ver detalle"><i class="fa-solid fa-chevron-right"></i></button></td></tr>`;
     $('adTabla').innerHTML = !l.length ? '<div class="empty-state">No hay registros para mostrar.</div>' : docs
       ? `<table class="repo-table"><thead><tr><th>Estado</th><th>Hoja de ruta</th><th>Asunto</th><th>Oficina actual</th><th>Inicio</th><th>Fin</th><th>Responsable</th><th title="Última revisión en el STD">Revisado</th><th></th></tr></thead><tbody>
@@ -182,16 +182,17 @@
   function abrir(id) {
     const docs = st.tab === 'docs';
     const x = id ? (docs ? verDoc(st.docs.find(d => d.id === id)) : verConv(st.conv.find(c => c.id === id))) : null;
-    const gestiona = x ? Dir.puedeGestionar(st.dir, x.creado_por) : true;
+    // Trabajo compartido: edita cualquiera de la dirección; elimina solo quien lo registró
+    const gestiona = Dir.puedeGrabar(st.dir);
     const cerrada = docs && !!x?.fecha_atencion;   // atendida: queda como registro hasta que se reabra
     const edita = gestiona && !cerrada;
-    const borra = x && Dir.puedeBorrar(st.dir, x.creado_por);
+    const borra = x && gestiona && x.creado_por === currentUser.id;
     const ro = edita ? '' : 'disabled';
     const resp = campo('adResp', 'Responsable', inp('adResp', x ? x.responsable : currentPerfil?.nombre, `list="adPersonas" ${ro}`));
     const archivos = (titulo, id, l, ayuda) => bloque(titulo, id, (l || []).map(y => filaEnl(y, ro)).join(''), 'enlace', 'Enlace', edita, ayuda);
     st.actual = x; st.pase = null;
     $('adTitulo').textContent = x ? (docs ? 'HR ' + x.hoja_ruta : x.entidad) : docs ? 'Nueva hoja de ruta' : 'Nuevo convenio';
-    $('adSub').innerHTML = x ? chip(x.estado) : e(st.dir);
+    $('adSub').innerHTML = x ? chip(x.estado) + (edita ? '' : ` <span class="ad-sub">${!gestiona ? 'Solo lectura: es de ' + e(x.direccion) + ' y la edita su equipo.' : 'Está cerrada. Para cambiar algo, usa "Reabrir para editar", abajo.'}</span>`) : e(st.dir);
     $('adForm').innerHTML = (docs ? `
       ${campo('adHoja', 'Hoja de ruta *', inp('adHoja', x?.hoja_ruta, `required ${ro}`))}
       ${campo('adOrigen', 'Tipo de HR', `<select id="adOrigen" ${ro}>${ops(ORIGENES, x?.origen)}</select>`)}
