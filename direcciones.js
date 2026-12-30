@@ -100,6 +100,8 @@
     puedeBorrar(dir, creador) {
       return this.puedeGestionar(dir, creador) && (perfil.rol !== 'coordinador' || creador === perfil.id);
     },
+    // Información interna de una dirección (documentos STD): su equipo, el admin y el ejecutivo
+    veInterno(dir) { return ['admin', 'ejecutivo'].includes(perfil?.rol) || perfil?.direccion === dir; },
     // Dirección en la que se crea algo nuevo (null = no puede crear en lo que está mirando)
     paraCrear() {
       const dir = actual || perfil?.direccion || 'DFPM';

@@ -204,7 +204,7 @@ function switchView(view) {
   document.getElementById('viewTitle').textContent = titles[view] || '';
 
   const filters = document.getElementById('sidebarFilters');
-  filters.style.display = view === 'actividades' ? 'block' : 'none';
+  filters.style.display = view === 'actividades' && programaSeleccionado !== 'ADMIN' ? 'block' : 'none';
   document.getElementById('dirSelector').classList.toggle('hidden', !['actividades','repositorio'].includes(view));
 
   if (view === 'miespacio' && window.MiEspacio) MiEspacio.cargar();
@@ -541,9 +541,42 @@ function applyFilters() {
 // ========= LISTA ACTIVIDADES — diseño dos paneles =========
 let ejeSeleccionado = null;
 
+// Pestañas de arriba. En DFPM: los programas; en ambas direcciones se suma Administrativo (cuando esté disponible).
+// Devuelve true si está abierta la de Administrativo.
+function pintarProgramas() {
+  const conAdmin = !!Dir.actual && !!window.Administrativo?.disponible;
+  const enDfpm   = Dir.actual === 'DFPM';
+  if (programaSeleccionado === 'ADMIN' && !conAdmin) programaSeleccionado = null;
+
+  // Cuántos ejes hay en cada programa (respeta los filtros de la barra lateral)
+  const conDatos = new Set(filteredData.map(r => (r.actividad_general || '').trim()));
+  const hayFiltro = filteredData.length < rawData.length;
+  const visibles = ejesData.filter(e => !hayFiltro || conDatos.has(e.nombre));
+  const enProg = p => visibles.filter(e => Dir.programaDe(e) === p).length;
+  if (enDfpm && programaSeleccionado !== 'ADMIN' && !Dir.PROGRAMAS.some(([p]) => p === programaSeleccionado))
+    programaSeleccionado = (Dir.PROGRAMAS.find(([p]) => enProg(p)) || Dir.PROGRAMAS[0])[0];
+
+  const enAdmin = programaSeleccionado === 'ADMIN';
+  const tabs = enDfpm ? Dir.PROGRAMAS.map(([p, t]) => [p, t, enProg(p)]) : [['EJES', 'Ejes de trabajo', visibles.length]];
+  if (conAdmin) tabs.push(['ADMIN', 'Administrativo', null]);
+  const barra = document.getElementById('programaTabs');
+  barra.classList.toggle('hidden', !enDfpm && !conAdmin);
+  barra.innerHTML = tabs.map(([p, t, n]) => {
+    const activa = p === programaSeleccionado || (p === 'EJES' && !enAdmin);
+    return `<button type="button" class="prog-tab" data-prog="${p}" aria-pressed="${activa}">${t}${n == null ? '' : ` <span class="prog-n">${n}</span>`}</button>`;
+  }).join('');
+
+  document.getElementById('categoryTabs').classList.toggle('hidden', enAdmin);
+  document.getElementById('ejesFeed').classList.toggle('hidden', enAdmin);
+  document.getElementById('adminPanel').classList.toggle('hidden', !enAdmin);
+  if (currentView === 'actividades') document.getElementById('sidebarFilters').style.display = enAdmin ? 'none' : 'block';
+  if (enAdmin) Administrativo.mostrar(Dir.actual);
+  return enAdmin;
+}
+
 function renderList() {
   const list = document.getElementById('list');
-  document.getElementById('programaTabs').classList.toggle('hidden', Dir.actual !== 'DFPM');
+  if (pintarProgramas()) return;   // pestaña Administrativo: la dibuja administrativo.js
   const data = filteredData.filter(r => r.subactividad && r.subactividad !== '__placeholder__');
 
   if (!data.length) {
@@ -581,15 +614,8 @@ function renderList() {
 
   const hitoNum = (h) => { const m=(h||'').match(/(\d+)/); return m?parseInt(m[1]):9999; };
 
-  // Programas: solo en DFPM. Si no hay uno elegido, se abre el primero que tenga ejes.
-  const ejeDe     = new Map(ejesData.map(e => [e.nombre, e]));
-  const conProg   = Dir.actual === 'DFPM';
-  const enProg    = p => [...byAct.keys()].filter(n => Dir.programaDe(ejeDe.get(n)) === p).length;
-  if (conProg && !Dir.PROGRAMAS.some(([p]) => p === programaSeleccionado))
-    programaSeleccionado = (Dir.PROGRAMAS.find(([p]) => enProg(p)) || Dir.PROGRAMAS[0])[0];
-  const barraProg = document.getElementById('programaTabs');
-  barraProg.innerHTML = Dir.PROGRAMAS.map(([p, t]) =>
-    `<button type="button" class="prog-tab" data-prog="${p}" aria-pressed="${p === programaSeleccionado}">${t} <span class="prog-n">${enProg(p)}</span></button>`).join('');
+  const ejeDe   = new Map(ejesData.map(e => [e.nombre, e]));
+  const conProg = Dir.actual === 'DFPM';
   const ciudadDe = n => ejeDe.get(n)?.ciudad || '';
 
   const acts = [...byAct.keys()]
@@ -1001,7 +1027,7 @@ function openDetail(row) {
 // ========= NUEVA ESTRATEGIA (desde panel izquierdo) =========
 window.abrirNuevaEstrategia = function() {
   prepararDireccionEje(Dir.paraCrear() || 'DFPM');
-  prepararUbicacionEje(programaSeleccionado || 'OTRAS', ciudadDelEjeActual());
+  prepararUbicacionEje(Dir.PROGRAMAS.some(([p]) => p === programaSeleccionado) ? programaSeleccionado : 'OTRAS', ciudadDelEjeActual());
   document.getElementById('ejeNombreOriginal').value = '';
   document.getElementById('ejeNombre').value         = '';
   document.getElementById('ejeTipo').value           = categoriaSeleccionada || 'Planificación';
@@ -2454,7 +2480,10 @@ window.abrirConfigEje = function(nombreActual) {
   const ejeActual = ejesData.find(e => e.nombre === nombreActual);
   prepararDireccionEje(Dir.deEje(ejeActual));
   prepararUbicacionEje(Dir.programaDe(ejeActual), ejeActual?.ciudad);
-  document.getElementById('ejeTipo').value = ejeActual?.tipo || 'Planificación';
+  // Un eje antiguo puede tener una línea que ya no se ofrece (Administrativo): se conserva
+  const selTipo = document.getElementById('ejeTipo'), tipoActual = ejeActual?.tipo || 'Planificación';
+  if (![...selTipo.options].some(o => o.value === tipoActual)) selTipo.add(new Option(tipoActual, tipoActual));
+  selTipo.value = tipoActual;
   document.getElementById('ejetipoGroup').style.display = '';
   document.getElementById('ejeModalSub').textContent = `${count} actividad${count!==1?'es':''} en este eje`;
   document.querySelector('#ejeModal .modalTitle').textContent = 'Configurar Eje de Trabajo';

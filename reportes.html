@@ -643,7 +643,6 @@
     <option value="Planificación">Planificación</option>
     <option value="Fortalecimiento">Fortalecimiento</option>
     <option value="Asistencia Técnica">Asistencia Técnica</option>
-    <option value="Administrativo">Administrativo</option>
   </select>
   <div class="spacer"></div>
   <span class="last-update" id="lastUpdate"></span>
@@ -737,7 +736,6 @@
             <option value="Planificación">Planificación</option>
             <option value="Fortalecimiento">Fortalecimiento</option>
             <option value="Asistencia Técnica">Asistencia Técnica</option>
-            <option value="Administrativo">Administrativo</option>
           </select>
         </div>
       </div>
@@ -759,7 +757,6 @@
           <option value="Planificación">Planificación</option>
           <option value="Fortalecimiento">Fortalecimiento</option>
           <option value="Asistencia Técnica">Asistencia Técnica</option>
-          <option value="Administrativo">Administrativo</option>
           </select>
         </div>
       </div>
@@ -780,7 +777,6 @@
             <option value="Planificación">Planificación</option>
             <option value="Fortalecimiento">Fortalecimiento</option>
             <option value="Asistencia Técnica">Asistencia Técnica</option>
-            <option value="Administrativo">Administrativo</option>
           </select>
           <button id="btnGuardarPoi" style="display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 20px 0 16px;border-radius:999px;background:var(--primary);color:var(--on-primary);border:1px solid transparent;font-size:14px;font-weight:500;cursor:pointer;font-family:inherit;white-space:nowrap">
             <i class="fa-solid fa-floppy-disk"></i> Guardar programado
@@ -1100,7 +1096,7 @@ function renderResumen() {
   `;
 
   // Por categoría
-  const cats = ['Planificación','Fortalecimiento','Asistencia Técnica','Administrativo'];
+  const cats = ['Planificación','Fortalecimiento','Asistencia Técnica'];
   document.getElementById('catGrid').innerHTML = cats.map(cat => {
     const ejesCat = new Set(ejesData.filter(e => e.tipo === cat).map(e => e.nombre));
     const rows    = rawData.filter(r => ejesCat.has(r.actividad_general));
@@ -1186,7 +1182,7 @@ function renderMatriz() {
   const normCity = s => (s||'').trim().toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 
-  const cats = ['Planificación','Fortalecimiento','Asistencia Técnica','Administrativo'];
+  const cats = ['Planificación','Fortalecimiento','Asistencia Técnica'];
   const ejesFiltrados = ejesData.filter(e => !filtroCat || e.tipo === filtroCat);
 
   let leftHTML  = `<table><thead><tr><th>Eje de Trabajo</th></tr></thead><tbody>`;
@@ -1448,7 +1444,7 @@ function ejeRelevanteAlAnio(ejeNombre) {
 }
 
 function renderPoi() {
-  const cats = ['Planificación','Fortalecimiento','Asistencia Técnica','Administrativo'];
+  const cats = ['Planificación','Fortalecimiento','Asistencia Técnica'];
   const ejesFilt = ejesData.filter(e => !poiCategoria || e.tipo === poiCategoria);
   const ROW_H = 40; const CAT_H = 30; const HEAD1_H = 28; const HEAD2_H = 20;
   const STICKY = `position:sticky;left:0;z-index:2;`;
@@ -1761,7 +1757,7 @@ function renderEvidencias() {
   const lista      = document.getElementById('evidenciasLista');
   const catFiltro  = document.getElementById('evidenciasCategoria')?.value || '';
   const anioFiltro = parseInt(document.getElementById('evidenciasAnio')?.value) || new Date().getFullYear();
-  const cats       = ['Planificación','Fortalecimiento','Asistencia Técnica','Administrativo'];
+  const cats       = ['Planificación','Fortalecimiento','Asistencia Técnica'];
   const catColors  = {
     'Planificación':      '#1a73e8',
     'Fortalecimiento':    '#1e8e3e',

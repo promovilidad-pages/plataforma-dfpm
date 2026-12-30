@@ -145,9 +145,9 @@
         <button class="cat-tab" data-cat="Planificación">Planificación</button>
         <button class="cat-tab" data-cat="Fortalecimiento">Fortalecimiento</button>
         <button class="cat-tab" data-cat="Asistencia Técnica">Asistencia Técnica</button>
-        <button class="cat-tab" data-cat="Administrativo">Administrativo</button>
       </div>
-      <div class="content-feed" style="padding:0">
+      <div id="adminPanel" class="hidden"></div>
+      <div class="content-feed" id="ejesFeed" style="padding:0">
         <div class="feed-header" style="padding:12px 16px">
           <span style="display:flex;align-items:center;gap:8px">
             <button type="button" class="btn-icon-sm" id="btnToggleEjes" title="Ocultar lista de ejes" aria-label="Ocultar lista de ejes"><i class="fa-solid fa-table-columns"></i></button>
@@ -334,7 +334,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
             <!-- 2 -->
             <div class="manual-section" id="m2">
               <div class="manual-titulo">2. Ejes, hitos y actividades</div>
-              <p>La plataforma organiza el trabajo en tres niveles: <strong>Ejes → Hitos → Actividades</strong>. En DFPM cada eje está dentro de un <strong>programa</strong> (PMUS, PRR, PIMAS u Otras asistencias técnicas), tiene una <strong>ciudad</strong> y una <strong>línea de trabajo</strong>: <em>Planificación, Fortalecimiento, Asistencia Técnica o Administrativo</em>.</p>
+              <p>La plataforma organiza el trabajo en tres niveles: <strong>Ejes → Hitos → Actividades</strong>. En DFPM cada eje está dentro de un <strong>programa</strong> (PMUS, PRR, PIMAS u Otras asistencias técnicas), tiene una <strong>ciudad</strong> y una <strong>línea de trabajo</strong>: <em>Planificación, Fortalecimiento o Asistencia Técnica</em>.</p>
 
               <div class="manual-subtitulo">2.1 Crear un Eje de Trabajo</div>
               <div class="manual-pasos">
@@ -758,7 +758,6 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
             <option value="Planificación">Planificación</option>
             <option value="Fortalecimiento">Fortalecimiento</option>
             <option value="Asistencia Técnica">Asistencia Técnica</option>
-            <option value="Administrativo">Administrativo</option>
           </select>
         </div>
         <div class="form-actions span2" style="justify-content:space-between">
@@ -1157,6 +1156,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
 <script src="app.js"></script>
 <script src="ayuda-memoria.js"></script>
 <script src="mi-espacio.js"></script>
+<script src="administrativo.js"></script>
 <div class="nav-scrim" id="navScrim"></div>
 <script>
   // Mostrar / ocultar la barra lateral (independiente de app.js)
