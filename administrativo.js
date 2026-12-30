@@ -1,52 +1,67 @@
 /* =============================================
    PLATAFORMA DFPM — Pestaña "Administrativo": Documentos STD y Convenios
-   EN DISEÑO: solo se muestra en la demo local. Falta cerrar los campos y crear las tablas
-   (documentos_std, documentos_pases, convenios) con sus reglas en Supabase.
+   El STD del MTC no se conecta con sistemas externos: todo se registra a mano.
+   EN DISEÑO: solo se muestra en la demo local. Falta crear las tablas (documentos_std, documentos_pases,
+   convenios, convenios_avances) con sus reglas en Supabase.
    ============================================= */
 (function () {
   // Supuestos por confirmar con el equipo
-  const DIAS_DEMORA = 10;   // días calendario en una misma oficina para marcarlo "Demorado"
-  const DIAS_AVISO  = 60;   // días antes del vencimiento para marcar un convenio "Por vencer"
+  const DIAS_DEMORA   = 10;  // días calendario en una misma oficina para marcarlo "Demorado"
+  const DIAS_REVISION = 7;   // días sin mirar el STD para avisar que toca revisarlo
+  const DIAS_AVISO    = 60;  // días antes del vencimiento para marcar un convenio "Por vencer"
+  const ETAPAS = ['Reunión con la entidad', 'Presentación (PPT)', 'Elaboración del proyecto', 'Coordinación con Legal', 'Revisión de la entidad', 'Firma'];
 
-  const TIPOS_DOC  = ['Oficio', 'Informe', 'Memorando', 'Carta', 'Otro'];
-  const TIPOS_CONV = ['Universidad', 'Cooperante', 'Municipalidad', 'Entidad pública', 'Otro'];
+  const TIPOS_DOC  = ['Informe', 'Proyecto de informe', 'Oficio', 'Proyecto de oficio', 'Memorando', 'Carta', 'Otro'];
+  const CLASES     = ['Marco', 'Específico', 'Adenda', 'Otro'];
+  const TIPOS_CONV = ['Municipalidad', 'Universidad', 'Cooperante', 'Entidad pública', 'Otro'];
+  const TABLAS = ['documentos_std', 'documentos_pases', 'convenios', 'convenios_avances', 'ciudades'];
 
-  const st = { tab: 'docs', dir: '', docs: [], pases: [], conv: [], estado: '', q: '', actual: null };
+  const st = { tab: 'docs', dir: '', docs: [], pases: [], conv: [], avances: [], ciudades: [], estado: '', q: '', actual: null, imp: [] };
   const $ = id => document.getElementById(id);
   const e = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const hoy = () => new Date().toLocaleDateString('sv');
   const dias = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
   const fecha = f => f ? f.split('-').reverse().join('/') : '—';
   const nDias = n => n === 1 ? '1 día' : n + ' días';
+  const hace = n => n <= 0 ? 'Hoy' : 'Hace ' + nDias(n);
   const ops = (l, v) => l.map(x => `<option${x === v ? ' selected' : ''}>${e(x)}</option>`).join('');
+  const link = (u, t) => u ? `<a href="${e(urlSegura(u))}" target="_blank" rel="noopener noreferrer">${t}</a>` : '';
+  const porFecha = (a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id;
 
   // ───────────── Cálculos ─────────────
   // Cada pase dura hasta el siguiente; el último, hasta hoy o hasta que se atendió
   function verDoc(d) {
-    const ps = st.pases.filter(p => p.documento_id === d.id).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id);
+    const ps = st.pases.filter(p => p.documento_id === d.id).sort(porFecha);
     const fin = d.fecha_atencion || hoy();
     const pases = ps.map((p, i) => ({ ...p, dias: Math.max(0, dias(p.fecha, ps[i + 1]?.fecha || fin)), ultimo: i === ps.length - 1 }));
     const ult = pases[pases.length - 1];
     const estado = d.fecha_atencion ? 'Atendido' : (ult?.dias || 0) > DIAS_DEMORA ? 'Demorado' : 'En trámite';
-    return { ...d, pases, oficina: ult?.oficina || '—', enOficina: ult?.dias || 0, total: Math.max(0, dias(d.fecha_ingreso, fin)), estado };
+    const sinRevisar = d.fecha_atencion ? 0 : dias(d.revisado || d.fecha_ingreso, hoy());
+    return { ...d, pases, oficina: ult?.oficina || '—', enOficina: ult?.dias || 0, total: Math.max(0, dias(d.fecha_ingreso, fin)), estado,
+      sinRevisar, porRevisar: sinRevisar > DIAS_REVISION, enlaces: d.enlaces || [] };
   }
   function verConv(c) {
     const faltan = c.fecha_fin ? dias(hoy(), c.fecha_fin) : null;
-    const estado = !c.fecha_firma ? 'En trámite' : faltan == null ? 'Vigente' : faltan < 0 ? 'Vencido' : faltan <= DIAS_AVISO ? 'Por vencer' : 'Vigente';
+    const enProceso = !c.fecha_firma && !c.fecha_fin;
+    const estado = enProceso ? 'En proceso' : faltan == null ? 'Vigente' : faltan < 0 ? 'Vencido' : faltan <= DIAS_AVISO ? 'Por vencer' : 'Vigente';
     const comp = c.compromisos || [];
-    return { ...c, faltan, estado, comp, hechos: comp.filter(x => x.hecho).length };
+    const pases = st.avances.filter(a => a.convenio_id === c.id).sort(porFecha);
+    const ult = pases[pases.length - 1];
+    return { ...c, faltan, enProceso, estado, comp, hechos: comp.filter(x => x.hecho).length, pases, etapa: ult?.etapa || '', desde: ult?.fecha, enlaces: c.enlaces || [] };
   }
-  const CLASE = { 'Atendido':'bg-comp', 'Vigente':'bg-comp', 'En trámite':'bg-proc', 'Por vencer':'bg-pend', 'Demorado':'bg-block', 'Vencido':'bg-block' };
+  const CLASE = { 'Atendido':'bg-comp', 'Vigente':'bg-comp', 'En trámite':'bg-proc', 'En proceso':'bg-proc', 'Por vencer':'bg-pend', 'Demorado':'bg-block', 'Vencido':'bg-block' };
   const chip = s => `<span class="badge ${CLASE[s]}">${s}</span>`;
 
   // ───────────── Carga y dibujo ─────────────
   async function mostrar(dir) {
     st.dir = dir;
-    const r = await Promise.all(['documentos_std', 'documentos_pases', 'convenios'].map(t => sb.from(t).select('*')));
+    const r = await Promise.all(TABLAS.map(t => sb.from(t).select('*')));
     if (st.dir !== dir) return;   // cambió de dirección mientras cargaba
     const err = r.find(x => x.error);
     if (err) { $('adminPanel').innerHTML = `<div class="empty-state">No se pudo cargar: ${e(err.error.message)}</div>`; return; }
-    st.docs = r[0].data; st.pases = r[1].data; st.conv = r[2].data;
+    [st.docs, st.pases, st.conv, st.avances, st.ciudades] = r.map(x => x.data);
+    st.ciudades.sort((a, b) => a.ciudad.localeCompare(b.ciudad));
     pintar();
   }
 
@@ -63,15 +78,17 @@
       : `${docs ? kpisDocs() : kpisConv()}
       <div class="content-feed">
         <div class="feed-header">
-          <span>${docs ? 'Documentos STD' : 'Convenios'} ${puede ? '' : Dir.chipSoloLectura()}</span>
+          <span>${docs ? 'Seguimiento de hojas de ruta' : 'Convenios'} ${puede ? '' : Dir.chipSoloLectura()}</span>
           <div class="ad-filtros">
-            <input type="search" id="adQ" class="select-small" placeholder="Buscar…" aria-label="Buscar" value="${e(st.q)}"/>
-            <select id="adEstado" class="select-small" aria-label="Estado"><option value="">Todos los estados</option>${ops(docs ? ['En trámite', 'Demorado', 'Atendido'] : ['En trámite', 'Vigente', 'Por vencer', 'Vencido'], st.estado)}</select>
-            ${puede ? `<button class="btn-primary btn-sm" data-acc="nuevo">+ ${docs ? 'Documento' : 'Convenio'}</button>` : ''}
+            <input type="search" id="adQ" class="select-small" placeholder="${docs ? 'Buscar HR o asunto…' : 'Buscar entidad…'}" aria-label="Buscar" value="${e(st.q)}"/>
+            <select id="adEstado" class="select-small" aria-label="Estado"><option value="">Todos los estados</option>${ops(docs ? ['En trámite', 'Demorado', 'Por revisar', 'Atendido'] : ['En proceso', 'Vigente', 'Por vencer', 'Vencido'], st.estado)}</select>
+            ${puede && !docs ? '<button class="btn-ghost btn-sm" data-acc="importar"><i class="fa-solid fa-paste"></i> Pegar desde Sheets</button>' : ''}
+            ${puede ? `<button class="btn-primary btn-sm" data-acc="nuevo">+ ${docs ? 'Hoja de ruta' : 'Convenio'}</button>` : ''}
           </div>
         </div>
         <div class="ad-tabla" id="adTabla"></div>
-      </div>`}`;
+      </div>
+      ${docs ? oficinas() : ''}`}`;
     if (!oculto) tabla();
   }
 
@@ -81,48 +98,85 @@
 
   function kpisDocs() {
     const l = deDir(st.docs).map(verDoc), at = l.filter(d => d.estado === 'Atendido');
-    const prom = at.length ? nDias(Math.round(at.reduce((s, d) => s + d.total, 0) / at.length)) : '—';
-    const of = {};
-    l.forEach(d => d.pases.forEach(p => { (of[p.oficina] ||= []).push(p.dias); }));
-    const top = Object.entries(of).map(([o, v]) => [o, Math.round(v.reduce((a, b) => a + b, 0) / v.length)]).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    const max = Math.max(1, ...top.map(t => t[1]));
     return `<div class="ad-kpis">
         ${kpi(l.length - at.length, 'Sin atender', 'En trámite y demorados')}
         ${kpi(cuenta(l, 'Demorado'), 'Demorados', `Más de ${DIAS_DEMORA} días en una oficina`)}
-        ${kpi(at.length, 'Atendidos', 'Trámite terminado')}
-        ${kpi(prom, 'Tiempo promedio', 'De ingreso a atención')}
-      </div>
-      ${top.length ? `<div class="content-feed ad-oficinas"><h3>Días promedio por oficina</h3>${top.map(([o, n]) =>
-        `<div class="ad-of"><span>${e(o)}</span><div class="ad-pista"><div style="width:${n / max * 100}%"></div></div><b>${nDias(n)}</b></div>`).join('')}</div>` : ''}`;
+        ${kpi(l.filter(d => d.porRevisar).length, 'Por revisar en el STD', `Más de ${DIAS_REVISION} días sin revisar`)}
+        ${kpi(at.length, 'Atendidos', at.length ? `En ${nDias(Math.round(at.reduce((s, d) => s + d.total, 0) / at.length))} en promedio` : 'Todavía ninguno')}
+      </div>`;
+  }
+  function oficinas() {
+    const of = {};
+    deDir(st.docs).map(verDoc).forEach(d => d.pases.forEach(p => { (of[p.oficina] ||= []).push(p.dias); }));
+    const top = Object.entries(of).map(([o, v]) => [o, Math.round(v.reduce((a, b) => a + b, 0) / v.length)]).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const max = Math.max(1, ...top.map(t => t[1]));
+    return top.length ? `<div class="content-feed ad-oficinas"><h3>Días promedio por oficina</h3>${top.map(([o, n]) =>
+      `<div class="ad-of"><span>${e(o)}</span><div class="ad-pista"><div style="width:${n / max * 100}%"></div></div><b>${nDias(n)}</b></div>`).join('')}</div>` : '';
   }
   function kpisConv() {
     const l = deDir(st.conv).map(verConv), c = l.flatMap(x => x.comp);
     return `<div class="ad-kpis">
+      ${kpi(cuenta(l, 'En proceso'), 'En proceso', 'Todavía sin firma')}
       ${kpi(cuenta(l, 'Vigente') + cuenta(l, 'Por vencer'), 'Vigentes', 'Firmados y dentro de plazo')}
       ${kpi(cuenta(l, 'Por vencer'), 'Por vencer', `En los próximos ${DIAS_AVISO} días`)}
-      ${kpi(cuenta(l, 'En trámite'), 'En trámite', 'Todavía sin firma')}
       ${kpi(`${c.filter(x => x.hecho).length}/${c.length}`, 'Compromisos', 'Cumplidos del total')}
     </div>`;
   }
 
+  const clip = x => x.enlaces.length ? ` · <i class="fa-solid fa-paperclip"></i> ${x.enlaces.length}` : '';
+  function etapaHtml(c) {
+    const n = ETAPAS.indexOf(c.etapa) + 1;
+    return n ? `${e(c.etapa)}<div class="ad-pasos" role="img" aria-label="Etapa ${n} de ${ETAPAS.length}">${ETAPAS.map((_, i) => `<i class="${i < n ? 'si' : ''}"></i>`).join('')}</div><div class="ad-sub">Etapa ${n} de ${ETAPAS.length} · desde ${fecha(c.desde)}</div>` : '<span class="ad-sub">Sin etapa registrada</span>';
+  }
+  const vigencia = c => `${c.fecha_firma ? fecha(c.fecha_firma) : 'Sin fecha de firma'} al ${c.fecha_fin ? fecha(c.fecha_fin) : 'sin vencimiento'}${c.faltan != null ? `<div class="ad-sub">${c.faltan < 0 ? 'Venció hace ' + nDias(-c.faltan) : 'Faltan ' + nDias(c.faltan)}</div>` : ''}`;
+
   function tabla() {
-    const docs = st.tab === 'docs', q = st.q.toLowerCase().trim();
-    const orden = ['Demorado', 'Vencido', 'Por vencer', 'En trámite', 'Vigente', 'Atendido'];
+    const docs = st.tab === 'docs', q = norm(st.q);
+    const orden = ['Demorado', 'Vencido', 'Por vencer', 'En trámite', 'En proceso', 'Vigente', 'Atendido'];
     const l = deDir(docs ? st.docs : st.conv).map(docs ? verDoc : verConv)
-      .filter(x => (!st.estado || x.estado === st.estado) &&
-        (!q || [x.hoja_ruta, x.asunto, x.oficina, x.entidad, x.objeto, x.responsable, x.tipo].join(' ').toLowerCase().includes(q)))
+      .filter(x => (!st.estado || (st.estado === 'Por revisar' ? x.porRevisar : x.estado === st.estado)) &&
+        (!q || norm([x.hoja_ruta, x.asunto, x.documento, x.oficina, x.entidad, x.ciudad, x.objeto, x.etapa, x.responsable, x.tipo, x.clase].join(' ')).includes(q)))
       .sort((a, b) => orden.indexOf(a.estado) - orden.indexOf(b.estado) || (docs ? b.enOficina - a.enOficina : (a.faltan ?? 1e6) - (b.faltan ?? 1e6)));
-    const fila = (x, celdas) => `<tr><td>${chip(x.estado)}</td>${celdas}<td><button class="btn-icon-sm" data-acc="abrir" data-v="${x.id}" title="Ver detalle" aria-label="Ver detalle"><i class="fa-solid fa-chevron-right"></i></button></td></tr>`;
+    const fila = (x, celdas) => `<tr><td>${chip(x.estado)}</td>${celdas}<td class="ad-nw">${docs && !x.fecha_atencion && Dir.puedeGestionar(st.dir, x.creado_por)
+      ? `<button class="btn-icon-sm" data-acc="revise" data-v="${x.id}" title="Revisé el STD y sigue igual" aria-label="Revisé el STD y sigue igual"><i class="fa-solid fa-check"></i></button>` : ''}<button class="btn-icon-sm" data-acc="abrir" data-v="${x.id}" title="Ver detalle" aria-label="Ver detalle"><i class="fa-solid fa-chevron-right"></i></button></td></tr>`;
     $('adTabla').innerHTML = !l.length ? '<div class="empty-state">No hay registros para mostrar.</div>' : docs
-      ? `<table class="repo-table"><thead><tr><th>Estado</th><th>Hoja de ruta</th><th>Asunto</th><th>Oficina actual</th><th>En la oficina</th><th>Total</th><th>Responsable</th><th></th></tr></thead><tbody>
-        ${l.map(d => fila(d, `<td class="ad-nw">${e(d.hoja_ruta)}</td><td>${e(d.asunto)}<div class="ad-sub">${e(d.tipo)} · ingresó ${fecha(d.fecha_ingreso)}</div></td><td>${e(d.oficina)}</td><td class="ad-nw">${d.estado === 'Atendido' ? '—' : nDias(d.enOficina)}</td><td class="ad-nw">${nDias(d.total)}</td><td>${e(d.responsable)}</td>`)).join('')}</tbody></table>`
-      : `<table class="repo-table"><thead><tr><th>Estado</th><th>Entidad</th><th>Objeto</th><th>Vigencia</th><th>Compromisos</th><th>Responsable</th><th></th></tr></thead><tbody>
-        ${l.map(c => fila(c, `<td>${e(c.entidad)}<div class="ad-sub">${e(c.tipo)}</div></td><td>${e(c.objeto)}</td><td class="ad-nw">${c.fecha_firma ? `${fecha(c.fecha_firma)} al ${fecha(c.fecha_fin)}` : 'Sin firmar'}${c.fecha_firma && c.faltan != null ? `<div class="ad-sub">${c.faltan < 0 ? 'Venció hace ' + nDias(-c.faltan) : 'Faltan ' + nDias(c.faltan)}</div>` : ''}</td><td class="ad-nw">${c.hechos} de ${c.comp.length}</td><td>${e(c.responsable)}</td>`)).join('')}</tbody></table>`;
+      ? `<table class="repo-table"><thead><tr><th>Estado</th><th>Hoja de ruta</th><th>Asunto</th><th>Oficina actual</th><th>Inicio</th><th>Atención</th><th>Responsable</th><th>Revisado en STD</th><th></th></tr></thead><tbody>
+        ${l.map(d => fila(d, `<td class="ad-nw">${e(d.hoja_ruta)}</td><td class="ad-asunto">${e(d.asunto)}<div class="ad-sub">Inició con ${e([d.tipo, d.documento].filter(Boolean).join(' '))}${clip(d)}</div></td><td>${e(d.oficina)}${d.fecha_atencion ? '' : `<div class="ad-sub">${nDias(d.enOficina)} ahí</div>`}</td><td class="ad-nw">${fecha(d.fecha_ingreso)}<div class="ad-sub">${nDias(d.total)}</div></td><td class="ad-nw">${fecha(d.fecha_atencion)}</td><td>${e(d.responsable)}</td><td class="ad-nw">${d.fecha_atencion ? '—' : d.porRevisar ? `<span class="badge bg-pend">${hace(d.sinRevisar)}</span>` : hace(d.sinRevisar)}</td>`)).join('')}</tbody></table>`
+      : `<table class="repo-table"><thead><tr><th>Estado</th><th>Entidad</th><th>Objeto</th><th>Etapa o vigencia</th><th>Compromisos</th><th>Responsable</th><th></th></tr></thead><tbody>
+        ${l.map(c => fila(c, `<td>${e(c.entidad)}<div class="ad-sub">${e([c.ciudad, c.tipo].filter(Boolean).join(' · '))}</div></td><td>${e(c.objeto)}<div class="ad-sub">${e(c.clase)}${clip(c)}</div></td><td class="ad-nw">${c.enProceso ? etapaHtml(c) : vigencia(c)}</td><td class="ad-nw">${c.comp.length ? `${c.hechos} de ${c.comp.length}` : '—'}</td><td>${e(c.responsable)}</td>`)).join('')}</tbody></table>`;
   }
 
   // ───────────── Ficha ─────────────
   const campo = (id, et, html, ancho) => `<div class="form-group${ancho ? ' span2' : ''}"><label for="${id}">${et}</label>${html}</div>`;
   const inp = (id, v, extra = '') => `<input id="${id}" value="${e(v)}" ${extra}/>`;
+  const lista = (id, l) => `<datalist id="${id}">${[...new Set(l.filter(Boolean))].sort().map(o => `<option value="${e(o)}">`).join('')}</datalist>`;
+  const URLP = 'type="url" pattern="https?://.+" title="Debe empezar con https://"';
+  const quitar = ro => ro ? '' : '<button type="button" class="btn-icon-sm" data-acc="quitar" title="Quitar" aria-label="Quitar"><i class="fa-solid fa-xmark"></i></button>';
+  const filaComp = (c, ro) => `<div class="form-group ad-fila"><input type="checkbox" ${c.hecho ? 'checked' : ''} ${ro} aria-label="Cumplido"/><input type="text" value="${e(c.texto)}" ${ro} placeholder="Compromiso" aria-label="Compromiso"/>${quitar(ro)}</div>`;
+  const filaEnl = (x, ro) => ro ? `<div class="ad-fila">${link(x.url, `<i class="fa-solid fa-paperclip"></i> ${e(x.nombre)}`)}</div>`
+    : `<div class="form-group ad-fila"><input type="text" list="adNombres" value="${e(x.nombre)}" placeholder="Nombre" aria-label="Nombre del archivo"/><input ${URLP} value="${e(x.url)}" placeholder="https://…" aria-label="Enlace del archivo"/>${x.url ? link(x.url, '<i class="fa-solid fa-arrow-up-right-from-square" title="Abrir"></i>') : ''}${quitar(ro)}</div>`;
+  const bloque = (titulo, id, filas, acc, boton, edita) => `<div class="span2" id="${id}Caja"><h3 class="ad-h">${titulo}</h3><div id="${id}">${filas || (edita ? '' : '<span class="ad-sub">Sin registros</span>')}</div>${edita ? `<button type="button" class="btn-ghost btn-sm" data-acc="${acc}">+ ${boton}</button>` : ''}</div>`;
+
+  // Recorrido (documentos) y proceso (convenios) comparten la misma línea de tiempo
+  function linea(x, docs, edita) {
+    const abierto = docs ? !x.fecha_atencion : x.enProceso;
+    const items = x.pases.map((p, i) => {
+      const ult = i === x.pases.length - 1;
+      return `<li class="${ult && abierto ? 'ahora' : ''}"><b>${e(docs ? p.oficina : p.etapa)}</b> <span class="ad-sub">${docs ? 'desde ' : ''}${fecha(p.fecha)}${docs ? ' · ' + nDias(p.dias) : ''}${ult && abierto ? ' · está aquí' : ''}</span>
+        ${edita && (!docs || i) ? `<button type="button" class="btn-icon-sm ad-x" data-acc="quitarPase" data-v="${p.id}" title="Quitar este registro" aria-label="Quitar este registro"><i class="fa-solid fa-xmark"></i></button>` : ''}
+        ${p.detalle || p.url ? `<div class="ad-sub">${e(p.detalle)} ${link(p.url, '<i class="fa-solid fa-paperclip"></i> Ver archivo')}</div>` : ''}</li>`;
+    }).join('');
+    const sig = docs ? '' : ETAPAS[Math.min(ETAPAS.indexOf(x.etapa) + 1, ETAPAS.length - 1)];
+    return `<div class="span2"><h3 class="ad-h">${docs ? 'Recorrido en el STD' : 'Proceso del convenio'}</h3>
+      ${docs && abierto ? `<p class="ad-sub ad-rev">Última revisión en el STD: ${hace(x.sinRevisar).toLowerCase()}. ${edita ? '<button type="button" class="btn-ghost btn-sm" data-acc="revise" data-v="' + x.id + '">Lo revisé, sigue igual</button>' : ''}</p>` : ''}
+      <ol class="ad-linea">${items || '<span class="ad-sub">Sin registros</span>'}</ol>
+      ${edita && abierto ? `<div class="form-group ad-pase">
+        ${docs ? '<input id="adPaseOf" list="adOficinas" placeholder="Oficina donde está ahora" aria-label="Oficina donde está ahora"/>' : `<select id="adPaseOf" aria-label="Etapa">${ops(ETAPAS, sig)}</select>`}
+        <input id="adPaseF" type="date" value="${hoy()}" ${docs ? `min="${x.fecha_ingreso}"` : ''} max="${hoy()}" aria-label="Fecha"/>
+        <input id="adPaseD" type="text" placeholder="Detalle (opcional)" aria-label="Detalle"/>
+        <input id="adPaseU" ${URLP} placeholder="Enlace https://… (opcional)" aria-label="Enlace"/>
+        <button type="button" class="btn-ghost" data-acc="pase">${docs ? 'Registrar pase' : 'Registrar avance'}</button></div>` : ''}</div>`;
+  }
 
   function abrir(id) {
     const docs = st.tab === 'docs';
@@ -130,87 +184,195 @@
     const edita = x ? Dir.puedeGestionar(st.dir, x.creado_por) : true;
     const borra = x && Dir.puedeBorrar(st.dir, x.creado_por);
     const ro = edita ? '' : 'disabled';
+    const resp = campo('adResp', 'Responsable', inp('adResp', x ? x.responsable : currentPerfil?.nombre, `list="adPersonas" ${ro}`));
+    const enlaces = bloque('Archivos y anexos', 'adEnl', (x?.enlaces || []).map(l => filaEnl(l, ro)).join(''), 'enlace', 'Enlace', edita);
     st.actual = x;
-    $('adTitulo').textContent = x ? (docs ? x.hoja_ruta : x.entidad) : docs ? 'Nuevo documento' : 'Nuevo convenio';
+    $('adTitulo').textContent = x ? (docs ? 'HR ' + x.hoja_ruta : x.entidad) : docs ? 'Nueva hoja de ruta' : 'Nuevo convenio';
     $('adSub').innerHTML = x ? chip(x.estado) : e(st.dir);
     $('adForm').innerHTML = (docs ? `
       ${campo('adHoja', 'Hoja de ruta *', inp('adHoja', x?.hoja_ruta, `required ${ro}`))}
-      ${campo('adTipo', 'Tipo', `<select id="adTipo" ${ro}>${ops(TIPOS_DOC, x?.tipo)}</select>`)}
+      ${resp}
       ${campo('adAsunto', 'Asunto *', inp('adAsunto', x?.asunto, `required ${ro}`), 1)}
-      ${campo('adIngreso', 'Fecha de ingreso *', inp('adIngreso', x?.fecha_ingreso || hoy(), `type="date" required max="${hoy()}" ${ro}`))}
-      ${campo('adResp', 'Responsable', inp('adResp', x?.responsable, ro))}
-      ${x ? campo('adAtencion', 'Fecha de atención (vacío = sigue en trámite)', inp('adAtencion', x.fecha_atencion, `type="date" max="${hoy()}" ${ro}`), 1)
-          : campo('adOficina', 'Oficina donde está *', inp('adOficina', '', 'required list="adOficinas"'), 1)}
-      ${x ? `<div class="span2"><h3 class="ad-h">Recorrido</h3><ol class="ad-linea">${x.pases.map(p =>
-          `<li class="${p.ultimo && !x.fecha_atencion ? 'ahora' : ''}"><b>${e(p.oficina)}</b> <span class="ad-sub">desde ${fecha(p.fecha)} · ${nDias(p.dias)}${p.ultimo && !x.fecha_atencion ? ' · está aquí' : ''}</span></li>`).join('')}</ol>
-          ${edita && !x.fecha_atencion ? `<div class="form-group ad-pase"><input id="adPaseOf" list="adOficinas" placeholder="Pasó a la oficina…" aria-label="Oficina a la que pasó"/><input id="adPaseF" type="date" value="${hoy()}" min="${x.pases.at(-1)?.fecha || ''}" max="${hoy()}" aria-label="Fecha del pase"/><button type="button" class="btn-ghost" data-acc="pase">Registrar pase</button></div>` : ''}</div>` : ''}
-      <datalist id="adOficinas">${[...new Set(st.pases.map(p => p.oficina))].sort().map(o => `<option value="${e(o)}">`).join('')}</datalist>`
+      ${campo('adTipo', 'Se inició con', `<select id="adTipo" ${ro}>${ops(TIPOS_DOC, x?.tipo)}</select>`)}
+      ${campo('adDoc', 'Número del documento', inp('adDoc', x?.documento, `placeholder="Ej.: N.° 012-2026" ${ro}`))}
+      ${campo('adIngreso', 'Fecha de inicio *', inp('adIngreso', x?.fecha_ingreso || hoy(), `type="date" required max="${hoy()}" ${ro}`))}
+      ${x ? campo('adAtencion', 'Fecha de atención', inp('adAtencion', x.fecha_atencion, `type="date" max="${hoy()}" ${ro}`) + '<span class="ad-sub">Al llenarla pasa a "Atendido".</span>')
+          : campo('adOficina', 'Oficina donde está *', inp('adOficina', '', 'required list="adOficinas"'))}
+      ${enlaces}
+      ${x ? linea(x, 1, edita) : ''}
+      ${lista('adOficinas', st.pases.map(p => p.oficina))}`
     : `
+      ${campo('adCiudad', 'Ciudad', `<select id="adCiudad" ${ro}><option value="">No es con una ciudad</option>${ops(st.ciudades.map(c => c.ciudad), x?.ciudad)}</select>`)}
       ${campo('adEntidad', 'Entidad *', inp('adEntidad', x?.entidad, `required ${ro}`))}
-      ${campo('adTipo', 'Tipo', `<select id="adTipo" ${ro}>${ops(TIPOS_CONV, x?.tipo)}</select>`)}
+      ${campo('adTipo', 'Tipo de entidad', `<select id="adTipo" ${ro}>${ops(TIPOS_CONV, x ? x.tipo : 'Otro')}</select>`)}
+      ${campo('adClase', 'Tipo de convenio', `<select id="adClase" ${ro}>${ops(CLASES, x?.clase)}</select>`)}
       ${campo('adObjeto', 'Objeto *', inp('adObjeto', x?.objeto, `required ${ro}`), 1)}
-      ${campo('adFirma', 'Fecha de firma (vacío = en trámite)', inp('adFirma', x?.fecha_firma, `type="date" ${ro}`))}
+      ${resp}
+      ${x ? '<span class="ad-hueco"></span>' : campo('adEtapa', 'Etapa en la que está', `<select id="adEtapa">${ops(ETAPAS)}</select>`)}
+      ${campo('adFirma', 'Fecha de firma', inp('adFirma', x?.fecha_firma, `type="date" max="${hoy()}" ${ro}`) + '<span class="ad-sub">Vacía mientras esté en proceso.</span>')}
       ${campo('adFin', 'Fecha de vencimiento', inp('adFin', x?.fecha_fin, `type="date" ${ro}`))}
-      ${campo('adResp', 'Responsable', inp('adResp', x?.responsable, ro), 1)}
-      <div class="span2"><h3 class="ad-h">Compromisos</h3><div id="adComp">${(x?.comp || []).map(c => filaComp(c, ro)).join('')}</div>
-        ${edita ? '<button type="button" class="btn-ghost btn-sm" data-acc="comp">+ Compromiso</button>' : ''}</div>`) + `
+      ${x ? linea(x, 0, edita) : ''}
+      ${enlaces}
+      ${bloque('Compromisos', 'adComp', (x?.comp || []).map(c => filaComp(c, ro)).join(''), 'comp', 'Compromiso', edita)}`) + `
+      ${lista('adPersonas', [...equipoUsuarios, ...st.docs.map(d => d.responsable), ...st.conv.map(c => c.responsable)])}
+      ${lista('adNombres', [...TIPOS_DOC.slice(0, -1), 'Anexo', 'Presentación', 'Proyecto de convenio', 'Convenio firmado'])}
       <div class="form-actions span2" style="justify-content:space-between">
         ${borra ? '<button type="button" class="btn-danger" data-acc="borrar"><i class="fa-solid fa-trash"></i> Eliminar</button>' : '<span></span>'}
         <div style="display:flex;gap:8px"><button type="button" class="btn-ghost" data-acc="cerrar">${edita ? 'Cancelar' : 'Cerrar'}</button>${edita ? '<button type="submit" class="btn-primary">Guardar</button>' : ''}</div>
       </div>`;
     openModal('adModal');
   }
-  const filaComp = (c, ro) => `<div class="form-group ad-comp"><input type="checkbox" ${c.hecho ? 'checked' : ''} ${ro} aria-label="Cumplido"/><input type="text" value="${e(c.texto)}" ${ro} placeholder="Compromiso" aria-label="Compromiso"/></div>`;
 
-  async function guardar(ev) {
-    ev.preventDefault();
+  // Graba la ficha. Devuelve true si salió bien
+  async function grabar() {
+    if (!$('adForm').reportValidity()) return false;
     const x = st.actual, docs = st.tab === 'docs', v = id => $(id)?.value.trim() || null;
+    const enlaces = [...document.querySelectorAll('#adEnl .ad-fila')].map(f => ({ nombre: f.children[0].value.trim() || 'Archivo', url: f.children[1].value.trim() })).filter(l => l.url);
+    const repetida = docs && deDir(st.docs).find(d => d.id !== x?.id && norm(d.hoja_ruta) === norm(v('adHoja')));
     const mal = docs
-      ? (v('adAtencion') && v('adAtencion') < (x?.pases.at(-1)?.fecha || v('adIngreso')) && 'La fecha de atención no puede ser anterior al último pase.')
-        || (x?.pases[1] && v('adIngreso') > x.pases[1].fecha && 'La fecha de ingreso no puede ser posterior al segundo pase.')
+      ? (repetida && `La hoja de ruta ${repetida.hoja_ruta} ya está registrada: "${repetida.asunto}".`)
+        || (v('adAtencion') && v('adAtencion') < (x?.pases.at(-1)?.fecha || v('adIngreso')) && 'La fecha de atención no puede ser anterior al último pase.')
+        || (x?.pases[1] && v('adIngreso') > x.pases[1].fecha && 'La fecha de inicio no puede ser posterior al segundo pase.')
       : v('adFirma') && v('adFin') && v('adFin') < v('adFirma') && 'El vencimiento no puede ser anterior a la firma.';
-    if (mal) { alert(mal); return; }
+    if (mal) { alert(mal); return false; }
     const datos = docs
-      ? { hoja_ruta: v('adHoja'), tipo: v('adTipo'), asunto: v('adAsunto'), fecha_ingreso: v('adIngreso'), responsable: v('adResp'), fecha_atencion: v('adAtencion') }
-      : { entidad: v('adEntidad'), tipo: v('adTipo'), objeto: v('adObjeto'), fecha_firma: v('adFirma'), fecha_fin: v('adFin'), responsable: v('adResp'),
-          compromisos: [...document.querySelectorAll('#adComp .ad-comp')].map(f => ({ hecho: f.children[0].checked, texto: f.children[1].value.trim() })).filter(c => c.texto) };
+      ? { hoja_ruta: v('adHoja'), tipo: v('adTipo'), documento: v('adDoc'), asunto: v('adAsunto'), fecha_ingreso: v('adIngreso'), responsable: v('adResp'), fecha_atencion: v('adAtencion'), enlaces }
+      : { entidad: v('adEntidad'), ciudad: v('adCiudad'), tipo: v('adTipo'), clase: v('adClase'), objeto: v('adObjeto'), fecha_firma: v('adFirma'), fecha_fin: v('adFin'), responsable: v('adResp'), enlaces,
+          compromisos: [...document.querySelectorAll('#adComp .ad-fila')].map(f => ({ hecho: f.children[0].checked, texto: f.children[1].value.trim() })).filter(c => c.texto) };
+    if (docs && !x) datos.revisado = hoy();
     const t = sb.from(docs ? 'documentos_std' : 'convenios');
     const r = x ? await t.update(datos).eq('id', x.id) : await t.insert({ ...datos, direccion: st.dir, creado_por: currentUser.id }).select().single();
     let error = r.error;
     if (!error && docs && !x) ({ error } = await sb.from('documentos_pases').insert({ documento_id: r.data.id, oficina: v('adOficina'), fecha: datos.fecha_ingreso }));
+    if (!error && !docs && !x && !datos.fecha_firma && !datos.fecha_fin) ({ error } = await sb.from('convenios_avances').insert({ convenio_id: r.data.id, etapa: v('adEtapa'), fecha: hoy() }));
     if (!error && docs && x?.pases[0] && x.fecha_ingreso !== datos.fecha_ingreso) ({ error } = await sb.from('documentos_pases').update({ fecha: datos.fecha_ingreso }).eq('id', x.pases[0].id));
-    if (error) { alert('No se pudo guardar: ' + error.message); return; }
-    closeModal('adModal');
-    mostrar(st.dir);
+    if (error) { alert('No se pudo guardar: ' + error.message); return false; }
+    return true;
+  }
+  async function reabrir() { const id = st.actual.id; await mostrar(st.dir); abrir(id); }
+
+  // ───────────── Pegar desde Google Sheets ─────────────
+  // Lo copiado de Sheets llega separado por tabulaciones; las celdas con saltos de línea vienen entre comillas
+  function celdas(txt) {
+    const filas = [[]]; let c = '', com = false;
+    const cierra = () => { filas.at(-1).push(c.trim()); c = ''; };
+    for (let i = 0; i < txt.length; i++) {
+      const k = txt[i];
+      if (com) { if (k !== '"') c += k; else if (txt[i + 1] === '"') { c += '"'; i++; } else com = false; }
+      else if (k === '"' && !c) com = true;
+      else if (k === '\t') cierra();
+      else if (k === '\n') { cierra(); filas.push([]); }
+      else if (k !== '\r') c += k;
+    }
+    cierra();
+    return filas.filter(f => f.some(Boolean));
+  }
+  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'se', 'oct', 'nov', 'dic'];
+  function leerFecha(t) {
+    const s = norm(t); let m, a, mes, d;
+    if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) [, a, mes, d] = m;
+    else if ((m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}|\d{2})\b/))) [, d, mes, a] = m;
+    else if ((m = s.match(/^(\d{1,2})[ \/.-]+(?:de )?([a-z]+)\.?[ \/.-]+(?:del? )?(\d{4}|\d{2})\b/))) { [, d, mes, a] = m; mes = MESES.findIndex(x => mes.startsWith(x)) + 1; }
+    else return null;
+    const f = `${String(a).length === 2 ? '20' + a : a}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`, dt = new Date(f + 'T00:00:00');
+    return !isNaN(dt) && dt.toLocaleDateString('sv') === f ? f : null;
+  }
+  const COLUMNAS = [
+    ['url', 'Enlace', [/url|link|enlace/]], ['firma', 'Firma', [/firma|suscri/, /inicio/]], ['fin', 'Vencimiento', [/venc/, /\bfin\b|final|termino|culmina|hasta/]],
+    ['clase', 'Tipo de convenio', [/tipo|clase/]], ['responsable', 'Responsable', [/responsable/, /coordinador/]], ['ciudad', 'Ciudad', [/ciudad/, /provincia|distrito/]],
+    ['entidad', 'Entidad', [/entidad|municipalidad/, /contraparte|institucion/]], ['objeto', 'Objeto', [/objeto/, /denominacion|nombre|asunto/, /convenio/]],
+  ];
+  function leerPegado(txt) {
+    const [cab, ...filas] = celdas(txt), col = {}, usadas = new Set();
+    if (!cab) return { filas: [], col };
+    COLUMNAS.forEach(([k, , pats]) => { for (const p of pats) { const i = cab.findIndex((t, n) => !usadas.has(n) && p.test(norm(t))); if (i >= 0) { col[k] = i; usadas.add(i); return; } } });
+    if (col.entidad == null && col.ciudad == null) return { filas: [], col, error: 'No encontré una columna de ciudad o entidad. Copia también la fila de títulos.' };
+    const clave = c => norm(c.entidad) + '|' + norm(c.objeto), ya = new Set(deDir(st.conv).map(clave));
+    return { col, filas: filas.map(f => {
+      const v = k => f[col[k]] || '';
+      const cd = st.ciudades.find(c => norm(c.ciudad) === norm(v('ciudad'))) || st.ciudades.find(c => v('entidad') && norm(c.municipalidad) === norm(v('entidad')));
+      const clase = norm(v('clase')), url = /^https?:\/\//i.test(v('url')) ? v('url') : '';
+      const c = { entidad: v('entidad') || cd?.municipalidad || (v('ciudad') && 'Municipalidad de ' + v('ciudad')), ciudad: cd?.ciudad || null,
+        tipo: cd || /municipalidad/.test(norm(v('entidad'))) || !v('entidad') ? 'Municipalidad' : /universidad/.test(norm(v('entidad'))) ? 'Universidad' : 'Otro',
+        clase: /espec/.test(clase) ? 'Específico' : /adenda/.test(clase) ? 'Adenda' : /marco/.test(clase) ? 'Marco' : 'Otro',
+        objeto: v('objeto') || 'Por completar', fecha_firma: leerFecha(v('firma')), fecha_fin: leerFecha(v('fin')), responsable: v('responsable') || null,
+        compromisos: [], enlaces: url ? [{ nombre: 'Convenio', url }] : [] };
+      const aviso = [v('firma') && !c.fecha_firma && 'firma', v('fin') && !c.fecha_fin && 'vencimiento'].filter(Boolean).map(t => 'No se entendió la fecha de ' + t).join('. ')
+        || (c.fecha_firma && c.fecha_fin && c.fecha_fin < c.fecha_firma ? 'Vence antes de la firma' : '');
+      const repetido = ya.has(clave(c)); ya.add(clave(c));
+      return { c, aviso, repetido };
+    }).filter(f => f.c.entidad) };
+  }
+  function importar() {
+    st.actual = null; st.imp = [];
+    $('adTitulo').textContent = 'Pegar convenios desde Google Sheets';
+    $('adSub').textContent = 'En tu hoja, selecciona la tabla con su fila de títulos, copia (Ctrl+C) y pega aquí (Ctrl+V).';
+    $('adForm').innerHTML = `<div class="form-group span2"><textarea id="adPegar" rows="5" aria-label="Tabla copiada"></textarea></div><div class="span2" id="adVista"></div>
+      <div class="form-actions span2"><button type="button" class="btn-ghost" data-acc="cerrar">Cancelar</button><button type="button" class="btn-primary" id="adImp" data-acc="importarYa" disabled>Importar</button></div>`;
+    openModal('adModal');
+  }
+  function vistaPegado() {
+    const r = leerPegado($('adPegar').value), nuevos = r.filas.filter(f => !f.repetido);
+    st.imp = nuevos.map(f => f.c);
+    $('adImp').disabled = !nuevos.length;
+    $('adImp').textContent = nuevos.length ? `Importar ${nuevos.length}` : 'Importar';
+    $('adVista').innerHTML = r.error ? `<p class="ad-sub">${r.error}</p>` : !r.filas.length ? '' : `
+      <p class="ad-sub">Columnas reconocidas: ${COLUMNAS.filter(c => r.col[c[0]] != null).map(c => c[1]).join(', ')}. Revisa antes de importar.</p>
+      <div class="ad-tabla ad-vista"><table class="repo-table"><thead><tr><th>Estado</th><th>Entidad</th><th>Objeto</th><th>Firma</th><th>Vencimiento</th></tr></thead><tbody>${r.filas.map(f => `<tr>
+        <td>${f.repetido ? '<span class="badge">Ya está</span>' : chip(verConv(f.c).estado)}</td><td>${e(f.c.entidad)}${f.aviso ? `<div class="ad-sub ad-ojo">${f.aviso}</div>` : ''}</td><td>${e(f.c.objeto)}</td><td class="ad-nw">${fecha(f.c.fecha_firma)}</td><td class="ad-nw">${fecha(f.c.fecha_fin)}</td></tr>`).join('')}</tbody></table></div>`;
   }
 
+  const agregar = (id, html) => { $(id).insertAdjacentHTML('beforeend', html); $(id).lastElementChild.querySelector('input:not([type=checkbox])').focus(); };
   const ACC = {
     tab: v => { st.tab = v; st.estado = ''; st.q = ''; pintar(); },
     nuevo: () => abrir(null),
     abrir: v => abrir(Number(v)),
     cerrar: () => closeModal('adModal'),
-    comp: () => { $('adComp').insertAdjacentHTML('beforeend', filaComp({ texto: '' }, '')); $('adComp').lastElementChild.children[1].focus(); },
+    comp: () => agregar('adComp', filaComp({ texto: '' }, '')),
+    enlace: () => agregar('adEnl', filaEnl({}, '')),
+    quitar: (v, b) => b.closest('.ad-fila').remove(),
+    importar,
+    importarYa: async () => {
+      $('adImp').disabled = true;
+      const { error } = await sb.from('convenios').insert(st.imp.map(c => ({ ...c, direccion: st.dir, creado_por: currentUser.id })));
+      if (error) { $('adImp').disabled = false; alert('No se pudo importar: ' + error.message); return; }
+      closeModal('adModal');
+      mostrar(st.dir);
+    },
+    revise: async (v, b) => {
+      const enFicha = !!b.closest('#adModal');
+      if (enFicha && !await grabar()) return;
+      const { error } = await sb.from('documentos_std').update({ revisado: hoy() }).eq('id', Number(v));
+      if (error) { alert('No se pudo guardar: ' + error.message); return; }
+      enFicha ? reabrir() : mostrar(st.dir);
+    },
     pase: async () => {
-      const oficina = $('adPaseOf').value.trim(), f = $('adPaseF');
-      if (!oficina || !f.value) { $('adPaseOf').focus(); return; }
-      if (!f.checkValidity()) { alert('La fecha debe estar entre el último pase y hoy.'); return; }
-      const { error } = await sb.from('documentos_pases').insert({ documento_id: st.actual.id, oficina, fecha: f.value });
+      const docs = st.tab === 'docs', lugar = $('adPaseOf').value.trim(), f = $('adPaseF').value, detalle = $('adPaseD').value.trim() || null, url = $('adPaseU').value.trim() || null;
+      if (!lugar || !f) { $(lugar ? 'adPaseF' : 'adPaseOf').focus(); return; }
+      if (!await grabar()) return;   // no perder lo que se haya escrito en la ficha
+      const { error } = docs ? await sb.from('documentos_pases').insert({ documento_id: st.actual.id, oficina: lugar, fecha: f, detalle, url })
+        : await sb.from('convenios_avances').insert({ convenio_id: st.actual.id, etapa: lugar, fecha: f, detalle, url });
       if (error) { alert('No se pudo registrar: ' + error.message); return; }
-      const id = st.actual.id;
-      await mostrar(st.dir);
-      abrir(id);
+      if (docs) await sb.from('documentos_std').update({ revisado: hoy() }).eq('id', st.actual.id);
+      reabrir();
+    },
+    quitarPase: async v => {
+      if (!confirm('¿Quitar este registro del recorrido?') || !await grabar()) return;
+      const { error } = await sb.from(st.tab === 'docs' ? 'documentos_pases' : 'convenios_avances').delete().eq('id', Number(v));
+      if (error) { alert('No se pudo quitar: ' + error.message); return; }
+      reabrir();
     },
     borrar: async () => {
       const x = st.actual, docs = st.tab === 'docs';
       if (!confirm(`¿Eliminar "${docs ? x.hoja_ruta : x.entidad}"? Esta acción no se puede deshacer.`)) return;
-      if (docs) await sb.from('documentos_pases').delete().eq('documento_id', x.id);
-      const { error } = await sb.from(docs ? 'documentos_std' : 'convenios').delete().eq('id', x.id);
+      const h = docs ? await sb.from('documentos_pases').delete().eq('documento_id', x.id) : await sb.from('convenios_avances').delete().eq('convenio_id', x.id);
+      const error = h.error || (await sb.from(docs ? 'documentos_std' : 'convenios').delete().eq('id', x.id)).error;
       if (error) { alert('No se pudo eliminar: ' + error.message); return; }
       closeModal('adModal');
       mostrar(st.dir);
     },
   };
-  const clic = ev => { const b = ev.target.closest('[data-acc]'); if (b) ACC[b.dataset.acc](b.dataset.v); };
+  const clic = ev => { const b = ev.target.closest('[data-acc]'); if (b) ACC[b.dataset.acc](b.dataset.v, b); };
 
   window.Administrativo = { disponible: !!window.DEMO, mostrar };
   if (!window.DEMO) return;
@@ -220,7 +382,14 @@
     <button class="btn-close" data-acc="cerrar" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="modalBody"><form id="adForm" class="form-grid"></form></div></div></div>`);
   $('adModal').addEventListener('click', clic);
-  $('adForm').addEventListener('submit', guardar);
+  $('adForm').addEventListener('submit', async ev => { ev.preventDefault(); if ($('adPegar')) return; if (await grabar()) { closeModal('adModal'); mostrar(st.dir); } });
+  $('adForm').addEventListener('input', ev => {
+    if (ev.target.id === 'adPegar') vistaPegado();
+    if (ev.target.id === 'adCiudad') {   // al elegir ciudad, propone su municipalidad
+      const c = st.ciudades.find(x => x.ciudad === ev.target.value), ent = $('adEntidad');
+      if (c && (!ent.value || st.ciudades.some(x => x.municipalidad === ent.value))) { ent.value = c.municipalidad; $('adTipo').value = 'Municipalidad'; }
+    }
+  });
   $('adminPanel').addEventListener('click', clic);
   $('adminPanel').addEventListener('input', ev => {
     if (ev.target.id === 'adQ') st.q = ev.target.value;
@@ -237,7 +406,7 @@
     .ad-filtros { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
     .ad-tabla { overflow-x:auto; }
     .ad-nw { white-space:nowrap; font-variant-numeric:tabular-nums; }
-    .content-feed.ad-oficinas { min-height:0; padding:16px 20px; margin-bottom:16px; }
+    .content-feed.ad-oficinas { min-height:0; padding:16px 20px; margin-top:16px; }
     #adForm > .span2 { grid-column:1 / -1; }
     @media (max-width:600px) { .ad-of { grid-template-columns:1fr auto !important; gap:4px 12px !important; } .ad-pista { grid-column:1 / -1; grid-row:2; } }
     .ad-oficinas h3, .ad-h { font-size:14px; font-weight:500; margin:0 0 10px; color:var(--text); }
@@ -251,8 +420,17 @@
     .ad-linea li::before { content:""; position:absolute; left:-6px; top:4px; width:10px; height:10px; border-radius:50%; background:var(--line-strong); }
     .ad-linea li.ahora::before { background:var(--primary); }
     .ad-linea b { font-weight:500; }
-    #adForm .ad-pase, #adForm .ad-comp { flex-direction:row; align-items:center; }
-    .ad-pase { display:flex; gap:8px; flex-wrap:wrap; } .ad-pase input:first-child { flex:1 1 180px; } .ad-pase input[type="date"] { flex:0 1 150px; }
-    .ad-comp { display:flex; gap:10px; align-items:center; margin-bottom:8px; } .ad-comp input[type="checkbox"] { width:18px; height:18px; flex-shrink:0; accent-color:var(--primary); } .ad-comp input[type="text"] { flex:1; }`;
+    .ad-asunto { min-width:200px; }
+    .ad-x { width:24px; height:24px; vertical-align:middle; }
+    .ad-rev { margin:0 0 12px; }
+    #adModal .modalCard { max-width:760px; }
+    #adForm .ad-fila { display:flex; flex-direction:row; align-items:center; gap:10px; margin-bottom:8px; font-size:13px; }
+    .ad-fila input[type="checkbox"] { width:18px; height:18px; flex-shrink:0; accent-color:var(--primary); }
+    .ad-fila input:not([type="checkbox"]) { flex:1 1 0; min-width:0; } .ad-fila input[type="url"] { flex-grow:2; }
+    #adForm .ad-pase { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .ad-pase button { justify-self:start; }
+    #adForm a, .ad-tabla a { color:var(--primary-ink); }
+    .ad-pasos { display:flex; gap:3px; margin:6px 0 4px; } .ad-pasos i { width:22px; height:4px; border-radius:2px; background:var(--line); } .ad-pasos i.si { background:var(--primary); }
+    .ad-vista { max-height:260px; overflow:auto; } .ad-ojo { color:var(--warn); }
+    @media (max-width:600px) { .ad-hueco { display:none; } #adForm .ad-pase { grid-template-columns:1fr; } }`;
   document.head.appendChild(css);
 })();
