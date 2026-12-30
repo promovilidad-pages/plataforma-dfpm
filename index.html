@@ -139,8 +139,10 @@
 
     <!-- VISTA: ACTIVIDADES -->
     <div id="viewActividades">
+      <div class="prog-tabs" id="programaTabs" role="group" aria-label="Programa"></div>
       <div class="category-tabs" id="categoryTabs">
-        <button class="cat-tab active" data-cat="Planificación">Planificación</button>
+        <button class="cat-tab active" data-cat="">Todas</button>
+        <button class="cat-tab" data-cat="Planificación">Planificación</button>
         <button class="cat-tab" data-cat="Fortalecimiento">Fortalecimiento</button>
         <button class="cat-tab" data-cat="Asistencia Técnica">Asistencia Técnica</button>
         <button class="cat-tab" data-cat="Administrativo">Administrativo</button>
@@ -206,6 +208,7 @@
         <div class="feed-header">
           <span>Gestión de Usuarios</span>
           <div style="display:flex;gap:8px">
+            <button class="btn-ghost btn-sm" id="btnRespaldo" title="Baja una copia de los datos a tu PC"><i class="fa-solid fa-download"></i> Descargar respaldo</button>
             <button class="btn-ghost btn-sm" id="btnTabUsuarios" onclick="switchTabUsuarios('lista')"><i class="fa-solid fa-users"></i> Usuarios</button>
             <button class="btn-ghost btn-sm" id="btnTabAgregar" onclick="switchTabUsuarios('agregar')"><i class="fa-solid fa-plus"></i> Agregar usuario</button>
           </div>
@@ -331,13 +334,13 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
             <!-- 2 -->
             <div class="manual-section" id="m2">
               <div class="manual-titulo">2. Ejes, hitos y actividades</div>
-              <p>La plataforma organiza el trabajo en tres niveles: <strong>Ejes → Hitos → Actividades</strong>. Cada eje pertenece a una categoría: <em>Planificación, Fortalecimiento, Asistencia Técnica o Administrativo</em> — selecciona la pestaña correspondiente para verlos.</p>
+              <p>La plataforma organiza el trabajo en tres niveles: <strong>Ejes → Hitos → Actividades</strong>. En DFPM cada eje está dentro de un <strong>programa</strong> (PMUS, PRR, PIMAS u Otras asistencias técnicas), tiene una <strong>ciudad</strong> y una <strong>línea de trabajo</strong>: <em>Planificación, Fortalecimiento, Asistencia Técnica o Administrativo</em>.</p>
 
               <div class="manual-subtitulo">2.1 Crear un Eje de Trabajo</div>
               <div class="manual-pasos">
-                <div class="manual-paso"><span class="paso-num">1</span><span>Selecciona la pestaña de categoría (ej. Planificación) — el eje se creará automáticamente en esa categoría.</span></div>
+                <div class="manual-paso"><span class="paso-num">1</span><span>Selecciona el programa (ej. PMUS).</span></div>
                 <div class="manual-paso"><span class="paso-num">2</span><span>Haz clic en <strong>+ Nueva estrategia</strong> en el panel izquierdo.</span></div>
-                <div class="manual-paso"><span class="paso-num">3</span><span>Escribe el nombre y opcionalmente agrega URLs de Ayuda Memoria y Ficha de Actividad.</span></div>
+                <div class="manual-paso"><span class="paso-num">3</span><span>Escribe el nombre y elige programa, ciudad y línea de trabajo.</span></div>
               </div>
 
               <div class="manual-subtitulo">2.2 Crear un Hito</div>
@@ -493,6 +496,10 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
                 <div style="display:flex;gap:12px;align-items:flex-start">
                   <span style="background:#EFF6FF;color:#1E40AF;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap">Director</span>
                   <span style="font-size:13px">Ve todo. Edita y elimina todo lo de su dirección (DFPM o DGI).</span>
+                </div>
+                <div style="display:flex;gap:12px;align-items:flex-start">
+                  <span style="background:var(--purple-bg);color:var(--purple);padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap">Coordinador</span>
+                  <span style="font-size:13px">Ve todo. Edita todo lo de su dirección y elimina solo lo que él mismo creó.</span>
                 </div>
                 <div style="display:flex;gap:12px;align-items:flex-start">
                   <span style="background:var(--signal-lt);color:var(--signal-dk);padding:2px 10px;border-radius:20px;font-size:11px;font-weight:700;white-space:nowrap">Técnico</span>
@@ -676,6 +683,7 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
           <label>Rol</label>
           <select id="uRol">
             <option value="tecnico">Técnico</option>
+            <option value="coordinador">Coordinador</option>
             <option value="director">Director</option>
             <option value="admin">Admin</option>
             <option value="ejecutivo">Ejecutivo (ve todo, no edita)</option>
@@ -731,8 +739,21 @@ WHERE email = '<span style="color:#60a5fa"><a href="/cdn-cgi/l/email-protection"
             <option value="DGI">DGI</option>
           </select>
         </div>
+        <div class="form-group" id="ejeProgramaGroup">
+          <label>Programa</label>
+          <select id="ejePrograma">
+            <option value="PMUS">PMUS</option>
+            <option value="PRR">PRR</option>
+            <option value="PIMAS">PIMAS</option>
+            <option value="OTRAS">Otras asistencias técnicas</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Ciudad</label>
+          <select id="ejeCiudad"></select>
+        </div>
         <div class="form-group span2" id="ejetipoGroup">
-          <label>Categoría</label>
+          <label>Línea de trabajo</label>
           <select id="ejeTipo">
             <option value="Planificación">Planificación</option>
             <option value="Fortalecimiento">Fortalecimiento</option>

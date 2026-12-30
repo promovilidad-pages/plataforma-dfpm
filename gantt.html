@@ -360,6 +360,7 @@
   </button>
   <div id="dirSelector"></div>
   <select id="ganttCategoria">
+    <option value="">Todas las líneas</option>
     <option value="Planificación">Planificación</option>
     <option value="Fortalecimiento">Fortalecimiento</option>
     <option value="Asistencia Técnica">Asistencia Técnica</option>
@@ -457,7 +458,7 @@ let soloHitos = false;
 let zoomLevel = 100; // porcentaje
 let baseZoom  = { days: 16, weeks: 40, months: 90 };
 
-const esc = s => (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
 function fmtMonthEs(d) {
   const m = d.toLocaleString('es-PE', { month:'short' });
@@ -559,7 +560,7 @@ async function init() {
     recordarG('eje', '');
     ejeActual = null;
     buildEjePanel();
-  });
+  }, true);
   aplicarDireccion();
 
   restaurarGantt();
@@ -610,7 +611,7 @@ function buildEjePanel() {
     const rows = rawData.filter(r => r.actividad_general === a && r.subactividad);
     const pct  = pctAvg(rows);
     const isActive = a === ejeActual;
-    return `<div class="eje-item ${isActive?'active':''}" onclick="selectEje('${esc(a).replace(/'/g,"\\'")}')">
+    return `<div class="eje-item ${isActive?'active':''}" data-eje="${esc(a)}" onclick="selectEje(this.dataset.eje)">
       ${esc(a)}
       <div class="eje-pct" style="color:${isActive?'var(--accent)':'var(--muted)'}">${pct}%</div>
     </div>`;
@@ -970,7 +971,7 @@ window.showDetail = function(id) {
       ${row.producto ? `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:2px">Producto</div><div style="color:var(--text)">${esc(row.producto)}</div></div>` : ''}
       ${row.comentarios ? `<div style="grid-column:1/-1"><div style="font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:2px">Comentarios</div><div style="color:var(--text);white-space:pre-line">${esc(row.comentarios)}</div></div>` : ''}
     </div>
-    ${row.evidencia ? `<div style="margin-top:16px"><a href="${esc(row.evidencia)}" target="_blank" style="color:var(--accent);font-size:14px;font-weight:500;text-decoration:none"><i class="fa-solid fa-link"></i> Ver evidencia</a></div>` : ''}
+    ${row.evidencia ? `<div style="margin-top:16px"><a href="${esc(urlSegura(row.evidencia))}" target="_blank" style="color:var(--accent);font-size:14px;font-weight:500;text-decoration:none"><i class="fa-solid fa-link"></i> Ver evidencia</a></div>` : ''}
   `;
 
   modal.style.display = 'flex';

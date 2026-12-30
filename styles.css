@@ -864,6 +864,26 @@ body.ejes-ocultos .panel-left { display: none; }
 
 #usuariosList .repo-table select { width: auto; height: 32px; padding: 0 8px; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; background:var(--surface); }
 
+/* Programas de DFPM: PMUS, PRR, PIMAS, Otras */
+.prog-tabs { display: flex; gap: 4px; margin: 0 4px 14px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.prog-tab {
+  display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;
+  height: 44px; padding: 0 16px;
+  border: 0; border-bottom: 3px solid transparent; background: transparent;
+  color: var(--text-2); font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+}
+.prog-tab:hover { background: var(--hover); }
+.prog-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.prog-tab[aria-pressed="true"] { color: var(--primary-ink); border-bottom-color: var(--primary); }
+.prog-n { font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--text-2); }
+.eje-ciudad { padding: 10px 4px 0; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.eje-linea { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; font-weight: 400; color: var(--text-2); }
+.eje-linea::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--cat, var(--primary)); }
+.eje-linea[data-cat="Planificación"]      { --cat: #1a73e8; }
+.eje-linea[data-cat="Fortalecimiento"]    { --cat: #1e8e3e; }
+.eje-linea[data-cat="Asistencia Técnica"] { --cat: #f9ab00; }
+.eje-linea[data-cat="Administrativo"]     { --cat: #9334e6; }
+
 /* =============================================
    PESTAÑAS DE CATEGORÍA
    ============================================= */

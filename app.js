@@ -28,7 +28,8 @@ let todasActs     = [];  // todo lo que llegó de la base; rawData y ejesData so
 let todosEjes     = [];
 let editingId     = null;
 let currentView   = 'actividades';
-let categoriaSeleccionada = 'Planificación';
+let categoriaSeleccionada = '';      // línea de trabajo ('' = todas)
+let programaSeleccionado  = null;    // PMUS / PRR / PIMAS / OTRAS (solo DFPM)
 
 // ========= INIT =========
 window.addEventListener('DOMContentLoaded', async () => {
@@ -156,13 +157,19 @@ function recordar(clave, valor) {
 function recordado(clave) {
   try { return sessionStorage.getItem('dfpm-' + clave); } catch (e) { return null; }
 }
+function elegirCategoria(cat) {
+  categoriaSeleccionada = cat;
+  recordar('categoria', cat);
+  document.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t.dataset.cat === cat));
+}
 function restaurarCategoriaYEje() {
   const cat = recordado('categoria');
-  const tab = cat && [...document.querySelectorAll('.cat-tab')].find(t => t.dataset.cat === cat);
+  const tab = cat != null && [...document.querySelectorAll('.cat-tab')].find(t => t.dataset.cat === cat);
   if (tab) {
     categoriaSeleccionada = cat;
     document.querySelectorAll('.cat-tab').forEach(t => t.classList.toggle('active', t === tab));
   }
+  programaSeleccionado = recordado('programa');
   const eje = recordado('eje');
   if (eje) ejeSeleccionado = eje;   // renderList lo cambia al primero si ya no existe
 }
@@ -208,7 +215,7 @@ function switchView(view) {
 }
 
 // ========= HELPERS =========
-function esc(s) { return (s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function esc(s) { return (s||'').toString().replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
 function fmtDate(s) {
   if (!s) return '—';
@@ -248,7 +255,7 @@ function estadoEmoji(e) {
 }
 
 function rolLabel(r) {
-  const m = { admin:'Administrador', director:'Director', tecnico:'Técnico', ejecutivo:'Ejecutivo', poi:'POI' };
+  const m = { admin:'Administrador', director:'Director', coordinador:'Coordinador', tecnico:'Técnico', ejecutivo:'Ejecutivo', poi:'POI' };
   return m[r] || r;
 }
 
@@ -529,7 +536,6 @@ function applyFilters() {
   });
 
   renderList();
-  document.getElementById('countBadge').textContent = `${filteredData.length} de ${rawData.length} actividades`;
 }
 
 // ========= LISTA ACTIVIDADES — diseño dos paneles =========
@@ -537,6 +543,7 @@ let ejeSeleccionado = null;
 
 function renderList() {
   const list = document.getElementById('list');
+  document.getElementById('programaTabs').classList.toggle('hidden', Dir.actual !== 'DFPM');
   const data = filteredData.filter(r => r.subactividad && r.subactividad !== '__placeholder__');
 
   if (!data.length) {
@@ -574,14 +581,29 @@ function renderList() {
 
   const hitoNum = (h) => { const m=(h||'').match(/(\d+)/); return m?parseInt(m[1]):9999; };
 
+  // Programas: solo en DFPM. Si no hay uno elegido, se abre el primero que tenga ejes.
+  const ejeDe     = new Map(ejesData.map(e => [e.nombre, e]));
+  const conProg   = Dir.actual === 'DFPM';
+  const enProg    = p => [...byAct.keys()].filter(n => Dir.programaDe(ejeDe.get(n)) === p).length;
+  if (conProg && !Dir.PROGRAMAS.some(([p]) => p === programaSeleccionado))
+    programaSeleccionado = (Dir.PROGRAMAS.find(([p]) => enProg(p)) || Dir.PROGRAMAS[0])[0];
+  const barraProg = document.getElementById('programaTabs');
+  barraProg.innerHTML = Dir.PROGRAMAS.map(([p, t]) =>
+    `<button type="button" class="prog-tab" data-prog="${p}" aria-pressed="${p === programaSeleccionado}">${t} <span class="prog-n">${enProg(p)}</span></button>`).join('');
+  const ciudadDe = n => ejeDe.get(n)?.ciudad || '';
+
   const acts = [...byAct.keys()]
     .filter(actName => {
+      const eje = ejeDe.get(actName);
+      if (conProg && Dir.programaDe(eje) !== programaSeleccionado) return false;
       if (!categoriaSeleccionada) return true;
-      const eje = ejesData.find(e => e.nombre === actName);
       return (eje?.tipo || 'Planificación') === categoriaSeleccionada;
     })
     .sort((a,b) => {
-      // Ejes al 100% se van al fondo de su categoría; dentro de cada grupo, orden alfabético
+      // Agrupados por ciudad; los que no tienen ciudad, al final
+      const ca = ciudadDe(a), cb = ciudadDe(b);
+      if (ca !== cb) return !ca ? 1 : !cb ? -1 : ca.localeCompare(cb,'es',{sensitivity:'base'});
+      // Ejes al 100% se van al fondo de su ciudad; dentro de cada grupo, orden alfabético
       const pctA = pctAvg((byAct.get(a)||[]).filter(r => r.subactividad !== '__placeholder__'));
       const pctB = pctAvg((byAct.get(b)||[]).filter(r => r.subactividad !== '__placeholder__'));
       const doneA = pctA === 100 ? 1 : 0;
@@ -596,7 +618,9 @@ function renderList() {
 
   // ── Generar HTML panel izquierdo ──
   const buildLeftHTML = () => {
-    const cardsHTML = acts.map(actName => {
+    const cardsHTML = acts.map((actName, i) => {
+    const ciudad = ciudadDe(actName);
+    const cabecera = i === 0 || ciudad !== ciudadDe(acts[i-1]) ? `<div class="eje-ciudad">${esc(ciudad || 'Sin ciudad')}</div>` : '';
     const allRows = byAct.get(actName);
     const rows = allRows.filter(r => r.subactividad !== '__placeholder__');
     const pct  = pctAvg(rows);
@@ -606,9 +630,10 @@ function renderList() {
     const bloq = rows.filter(r=>(r.estado||'').includes('Bloqueado')).length;
     const alert= rows.some(r=>getAlertStatus(r));
     const isActive = actName === ejeSeleccionado;
-    return `
-      <div class="eje-card${isActive?' active':''}" data-eje="${esc(actName)}" onclick="selectEje('${esc(actName).replace(/'/g,"\'")}')">
-        <div class="eje-card-title">${esc(actName)}${Dir.actual ? '' : ' ' + Dir.chip(dirDeEje(actName))}</div>
+    return `${cabecera}
+      <div class="eje-card${isActive?' active':''}" data-eje="${esc(actName)}" onclick="selectEje(this.dataset.eje)">
+        <div class="eje-card-title">${esc(actName)}${Dir.actual ? '' : ' ' + Dir.chip(dirDeEje(actName))}
+          ${categoriaSeleccionada ? '' : `<div class="eje-linea" data-cat="${esc(ejeDe.get(actName)?.tipo || 'Planificación')}">${esc(ejeDe.get(actName)?.tipo || 'Planificación')}</div>`}</div>
         <div class="eje-bar-wrap"><div class="eje-bar" style="width:${pct}%"></div></div>
         <div class="eje-card-meta">
           <span class="eje-pct">${pct}%</span>
@@ -629,7 +654,7 @@ function renderList() {
       <button class="btn-nueva-eje" onclick="abrirNuevaEstrategia()" title="Nueva estrategia">
         <i class="fa-solid fa-plus"></i> Nueva estrategia
       </button>
-    ` : '') + cardsHTML;
+    ` : '') + (cardsHTML || '<div class="empty-state">Todavía no hay ejes aquí.</div>');
   };
 
   // ── Generar HTML panel derecho ──
@@ -767,7 +792,7 @@ function renderList() {
             onclick="event.stopPropagation();verHistorialEje(this.dataset.eje)"><i class="fa-solid fa-clock-rotate-left"></i> Historial</button>
         </div>
       </div>
-      <div id="panelReuniones_${esc(actName).replace(/[^a-zA-Z0-9]/g,'_')}" class="panel-reuniones" style="display:none"></div>
+      <div id="panelReuniones_${actName.replace(/[^a-zA-Z0-9]/g,'_')}" class="panel-reuniones" style="display:none"></div>
       <div class="eje-right-body">${hitosHTML}</div>
     `;
   };
@@ -784,7 +809,9 @@ function renderList() {
     </div>
   `;
 
-  document.getElementById('countBadge').textContent = `${data.length} de ${rawData.length} actividades`;
+  // Cuenta solo lo que se ve: el programa y la línea elegidos
+  const nActs = acts.reduce((n, a) => n + byAct.get(a).length, 0);
+  document.getElementById('countBadge').textContent = `${nActs} actividad${nActs !== 1 ? 'es' : ''} en ${acts.length} eje${acts.length !== 1 ? 's' : ''}`;
 }
 
 window.selectEje = function(actName) {
@@ -819,6 +846,8 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
   const nuevoNombre    = document.getElementById('ejeNombre').value.trim();
   const tipo           = document.getElementById('ejeTipo').value;
   const direccion      = document.getElementById('ejeDireccion').value;
+  const programa       = direccion === 'DFPM' ? document.getElementById('ejePrograma').value : 'OTRAS';
+  const ciudad         = document.getElementById('ejeCiudad').value || null;
   // Nota: los enlaces antiguos (url_ayuda / url_ficha) ya no se editan aquí; se conservan tal como están.
   // La ayuda memoria ahora se llena dentro de la plataforma (ayuda-memoria.js).
 
@@ -828,7 +857,7 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
   if (nombreOriginal) {
     // Actualizar nombre y categoría en tabla ejes (los enlaces antiguos no se tocan)
     ({ error } = await sb.from('ejes')
-      .update({ nombre: nuevoNombre, tipo: tipo, direccion })
+      .update({ nombre: nuevoNombre, tipo: tipo, direccion, programa, ciudad })
       .eq('nombre', nombreOriginal));
     if (error) { alert('Error: ' + error.message); btn.disabled=false; btn.textContent='Guardar eje'; hideSavingOverlay(); return; }
     // Actualizar actividades solo si cambió el nombre
@@ -865,6 +894,8 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
       nombre:    nuevoNombre,
       tipo:      tipo,
       direccion: direccion,
+      programa:  programa,
+      ciudad:    ciudad,
       creado_por: currentUser.id,
     }));
     if (!error) {
@@ -887,6 +918,10 @@ document.getElementById('ejeForm').addEventListener('submit', async (e) => {
   if (error) { alert('Error: ' + error.message); return; }
 
   if (Dir.actual && Dir.actual !== direccion) Dir.poner(direccion);   // para que el eje guardado quede a la vista
+  // ...y en su programa y línea
+  programaSeleccionado = programa;
+  recordar('programa', programa);
+  if (categoriaSeleccionada && categoriaSeleccionada !== tipo) elegirCategoria('');
   ejeSeleccionado = nuevoNombre;
   // Restaurar modal para próxima edición
   document.querySelector('#ejeModal .modalTitle').textContent = 'Configurar Eje de Trabajo';
@@ -919,7 +954,7 @@ function openDetail(row) {
   // Mostrar/ocultar botones según si el usuario es dueño o admin
   const puedeEditar = Dir.puedeGestionar(dirDeEje(row.actividad_general), row.creado_por);
   document.getElementById('btnEditActividad').style.display   = puedeEditar ? '' : 'none';
-  document.getElementById('btnDeleteActividad').style.display = puedeEditar ? '' : 'none';
+  document.getElementById('btnDeleteActividad').style.display = Dir.puedeBorrar(dirDeEje(row.actividad_general), row.creado_por) ? '' : 'none';
   document.getElementById('dSub').textContent    = row.subactividad || '—';
   document.getElementById('dAct').textContent    = row.actividad_general || '—';
   document.getElementById('dHito').textContent   = row.hito || '—';
@@ -957,7 +992,7 @@ function openDetail(row) {
 
   const ev = (row.evidencia||'').trim();
   document.getElementById('dLink').innerHTML = ev
-    ? `<a href="${esc(ev)}" target="_blank" rel="noopener" class="link-ext">Ver evidencia ↗</a>`
+    ? `<a href="${esc(urlSegura(ev))}" target="_blank" rel="noopener" class="link-ext">Ver evidencia ↗</a>`
     : '—';
 
   openModal('detailModal');
@@ -966,13 +1001,13 @@ function openDetail(row) {
 // ========= NUEVA ESTRATEGIA (desde panel izquierdo) =========
 window.abrirNuevaEstrategia = function() {
   prepararDireccionEje(Dir.paraCrear() || 'DFPM');
+  prepararUbicacionEje(programaSeleccionado || 'OTRAS', ciudadDelEjeActual());
   document.getElementById('ejeNombreOriginal').value = '';
   document.getElementById('ejeNombre').value         = '';
   document.getElementById('ejeTipo').value           = categoriaSeleccionada || 'Planificación';
-  document.getElementById('ejeModalSub').textContent = 'Nueva estrategia — ' + (categoriaSeleccionada || 'Planificación');
+  document.getElementById('ejeModalSub').textContent = 'Elige dónde va dentro de la plataforma';
   document.querySelector('#ejeModal .modalTitle').textContent = 'Nueva Estrategia';
   document.getElementById('btnDeleteEje').style.display = 'none';
-  document.getElementById('ejetipoGroup').style.display = 'none';
   openModal('ejeModal');
 };
 
@@ -981,6 +1016,25 @@ function prepararDireccionEje(dir) {
   const sel = document.getElementById('ejeDireccion');
   sel.value = dir;
   sel.disabled = currentPerfil?.rol !== 'admin';
+  const mostrarPrograma = () => document.getElementById('ejeProgramaGroup').classList.toggle('hidden', sel.value !== 'DFPM');
+  sel.onchange = mostrarPrograma;
+  mostrarPrograma();
+}
+
+// Programa y ciudad del eje. La lista de ciudades es la misma del formulario de actividades.
+function prepararUbicacionEje(programa, ciudad) {
+  document.getElementById('ejePrograma').value = programa;
+  const sel = document.getElementById('ejeCiudad');
+  const ciudades = [...document.getElementById('fCiudadForm').options].map(o => o.value).filter(Boolean);
+  if (ciudad && !ciudades.includes(ciudad)) ciudades.push(ciudad);
+  sel.innerHTML = '<option value="">— Sin ciudad —</option>' +
+    ciudades.sort((a,b) => a.localeCompare(b,'es')).map(c => `<option>${esc(c)}</option>`).join('');
+  sel.value = ciudad || '';
+}
+// Al crear un eje se propone la ciudad del que se está viendo (salvo en "Otras")
+function ciudadDelEjeActual() {
+  if (programaSeleccionado === 'OTRAS') return '';
+  return ejesData.find(e => e.nombre === ejeSeleccionado)?.ciudad || '';
 }
 
 // ========= NUEVO HITO (desde panel derecho de una estrategia) =========
@@ -1053,7 +1107,12 @@ function populateFormSelects(actividadSeleccionada = '', hitoSeleccionado = '') 
   // Cargar hitos del eje actual con el hito pre-seleccionado
   updateHitoSelect(actividadSeleccionada, hitoSeleccionado);
   // La dirección de la actividad es siempre la de su eje
-  const ponerDireccion = eje => { document.getElementById('fDireccion').value = eje ? dirDeEje(eje) : ''; };
+  const ponerDireccion = eje => {
+    document.getElementById('fDireccion').value = eje ? dirDeEje(eje) : '';
+    // Si aún no hay ciudad, se propone la del eje
+    const ciu = document.getElementById('fCiudadForm');
+    if (!ciu.value) ciu.value = ejesData.find(e => e.nombre === eje)?.ciudad || '';
+  };
   ponerDireccion(actividadSeleccionada);
 
   // Activar evento cascada DESPUÉS de inicializar
@@ -1395,13 +1454,13 @@ window.filterEquipoList = function(query) {
 
   options.innerHTML = filtered.map(u => {
     const selected = current.includes(u);
-    return `<div onclick="selectEquipoUser('${u.replace(/'/g,"\\'")}') "
+    return `<div data-u="${esc(u)}" onclick="selectEquipoUser(this.dataset.u)"
       style="padding:9px 14px;cursor:pointer;font-size:13px;display:flex;align-items:center;gap:8px;
       background:${selected?'var(--primary-soft)':'var(--surface)'};color:${selected?'var(--blue)':'var(--text)'}"
       onmouseover="this.style.background='var(--soft-hover)'"
       onmouseout="this.style.background='${selected?'var(--primary-soft)':'var(--surface)'}'">
       <span style="font-size:11px">${selected?'✓':''}</span>
-      ${u}
+      ${esc(u)}
     </div>`;
   }).join('');
 
@@ -1435,11 +1494,11 @@ window.filterResponsableList = function(query) {
   const filtered = equipoUsuarios.filter(u => !q || u.toLowerCase().includes(q));
   if (!filtered.length) { dropdown.style.display='none'; return; }
   options.innerHTML = filtered.map(u =>
-    `<div onclick="selectResponsable('${u.replace(/'/g,"\\'")}')"
+    `<div data-u="${esc(u)}" onclick="selectResponsable(this.dataset.u)"
       style="padding:9px 14px;cursor:pointer;font-size:13px;background:var(--surface)"
       onmouseover="this.style.background='var(--soft-hover)'"
       onmouseout="this.style.background='var(--surface)'">
-      ${u}
+      ${esc(u)}
     </div>`
   ).join('');
   dropdown.style.display = 'block';
@@ -1526,7 +1585,7 @@ function renderRepo(rows) {
             <td><span class="tipo-chip"><span style="font-size:12px;line-height:1">${tipoIcon[r.tipo]||'<i class="fa-solid fa-paperclip" style="color:var(--text-muted)"></i>'}</span> ${esc(r.tipo||'—')}</span></td>
             <td>
               ${r.enlace
-                ? `<a href="${esc(r.enlace)}" target="_blank" rel="noopener" class="link-ext">${esc(r.titulo)}</a>`
+                ? `<a href="${esc(urlSegura(r.enlace))}" target="_blank" rel="noopener" class="link-ext">${esc(r.titulo)}</a>`
                 : esc(r.titulo)}
               ${Dir.actual ? '' : Dir.chip(Dir.deEje(r))}
             </td>
@@ -1889,13 +1948,45 @@ window.switchTabUsuarios = function(tab) {
   }
 };
 
+// Respaldo: baja todas las tablas a un archivo .json (solo admin).
+// No incluye notas ni agenda: son personales y la base no deja leerlas ni al admin.
+async function descargarRespaldo() {
+  if (currentPerfil?.rol !== 'admin') return;
+  const btn = document.getElementById('btnRespaldo');
+  btn.disabled = true;
+  try {
+    const tablas = ['perfiles','ejes','hitos','actividades','actividades_log','reuniones','poi_programado',
+                    'poi_evidencias','repositorio','ayudas_memoria','ayudas_memoria_ciudad','ciudades'];
+    const datos = {};
+    for (const t of tablas) {
+      datos[t] = [];
+      for (let i = 0; ; i += 1000) {   // la base entrega máximo 1000 filas por consulta
+        const { data, error } = await sb.from(t).select('*').order('id').range(i, i + 999);
+        if (error) throw new Error(t + ': ' + error.message);
+        datos[t].push(...data);
+        if (data.length < 1000) break;
+      }
+    }
+    const ahora = new Date();
+    const blob = new Blob([JSON.stringify({ fecha: ahora.toISOString(), datos }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `respaldo-plataforma-${ahora.toLocaleDateString('sv')}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) {
+    alert('No se pudo completar el respaldo, no se descargó nada.\n\n' + e.message);
+  }
+  btn.disabled = false;
+}
+
 async function loadUsuarios() {
   if (!currentPerfil || currentPerfil.rol !== 'admin') return;
   const { data } = await sb.from('perfiles').select('*').order('nombre');
   const list = document.getElementById('usuariosList');
   if (!data?.length) { list.innerHTML = `<div class="empty-state">Sin usuarios registrados.</div>`; return; }
 
-  const rolLabel = { admin: 'Admin', director: 'Director', tecnico: 'Técnico', ejecutivo: 'Ejecutivo', poi: 'POI' };
+  const rolLabel = { admin: 'Admin', director: 'Director', coordinador: 'Coordinador', tecnico: 'Técnico', ejecutivo: 'Ejecutivo', poi: 'POI' };
   const rolStyle = { admin: 'background:var(--bad-bg);color:var(--bad)', director: 'background:var(--primary-soft);color:var(--primary-ink)', tecnico: 'background:var(--ok-bg);color:var(--ok)', ejecutivo: 'background:var(--warn-bg);color:var(--warn)' };
 
   list.innerHTML = `
@@ -2317,14 +2408,21 @@ function bindEvents() {
   document.getElementById('categoryTabs').addEventListener('click', e => {
     const tab = e.target.closest('.cat-tab');
     if (!tab) return;
-    categoriaSeleccionada = tab.dataset.cat;
-    recordar('categoria', categoriaSeleccionada);
+    elegirCategoria(tab.dataset.cat);
     recordar('eje', null);
-    document.querySelectorAll('.cat-tab').forEach(t => t.classList.remove('active'));
-    tab.classList.add('active');
     ejeSeleccionado = null;
     renderList();
   });
+  document.getElementById('programaTabs').addEventListener('click', e => {
+    const tab = e.target.closest('.prog-tab');
+    if (!tab) return;
+    programaSeleccionado = tab.dataset.prog;
+    recordar('programa', programaSeleccionado);
+    recordar('eje', null);
+    ejeSeleccionado = null;
+    renderList();
+  });
+  document.getElementById('btnRespaldo').addEventListener('click', descargarRespaldo);
 
   document.getElementById('auditFiltroAccion')?.addEventListener('change', renderAuditoria);
   document.getElementById('auditFiltroUsuario')?.addEventListener('change', renderAuditoria);
@@ -2355,11 +2453,12 @@ window.abrirConfigEje = function(nombreActual) {
   document.getElementById('ejeNombre').value         = nombreActual;
   const ejeActual = ejesData.find(e => e.nombre === nombreActual);
   prepararDireccionEje(Dir.deEje(ejeActual));
+  prepararUbicacionEje(Dir.programaDe(ejeActual), ejeActual?.ciudad);
   document.getElementById('ejeTipo').value = ejeActual?.tipo || 'Planificación';
   document.getElementById('ejetipoGroup').style.display = '';
   document.getElementById('ejeModalSub').textContent = `${count} actividad${count!==1?'es':''} en este eje`;
   document.querySelector('#ejeModal .modalTitle').textContent = 'Configurar Eje de Trabajo';
-  document.getElementById('btnDeleteEje').style.display = '';
+  document.getElementById('btnDeleteEje').style.display = Dir.puedeBorrar(Dir.deEje(ejeActual), ejeActual?.creado_por) ? '' : 'none';
   openModal('ejeModal');
 };
 
@@ -2373,7 +2472,7 @@ window.abrirConfigHito = function(actividadGeneral, nombreHito) {
   document.getElementById('hitoEsPoi').checked          = hitoData?.es_poi || false;
   document.getElementById('hitoModalSub').textContent   = `${count} actividad${count!==1?'es':''} en este hito`;
   document.querySelector('#hitoModal .modalTitle').textContent = 'Configurar Hito';
-  document.getElementById('btnDeleteHito').style.display = '';
+  document.getElementById('btnDeleteHito').style.display = Dir.puedeBorrar(dirDeEje(actividadGeneral), hitoData?.creado_por) ? '' : 'none';
   openModal('hitoModal');
 };
 
@@ -2505,11 +2604,11 @@ function renderPanelReuniones(panel, ejeNombre, rows) {
         <td class="comment-cell">${esc(r.comentario || '—')}</td>
         <td>
           ${r.url
-            ? `<a href="${esc(r.url)}" target="_blank" rel="noopener" class="link-ext" title="${esc(r.url)}"><i class="fa-solid fa-arrow-up-right-from-square"></i> Ver</a>`
+            ? `<a href="${esc(urlSegura(r.url))}" target="_blank" rel="noopener" class="link-ext" title="${esc(r.url)}"><i class="fa-solid fa-arrow-up-right-from-square"></i> Ver</a>`
             : '—'}
         </td>
         <td>
-          ${puedeCrear ? `<button class="btn-icon-sm" title="Editar reunión"
+          ${Dir.puedeGestionar(dirDeEje(ejeNombre), r.creado_por) ? `<button class="btn-icon-sm" title="Editar reunión"
               onclick="abrirEditarReunion(${r.id})"><i class="fa-solid fa-gear"></i></button>` : ''}
         </td>
       </tr>`).join('')
@@ -2520,7 +2619,7 @@ function renderPanelReuniones(panel, ejeNombre, rows) {
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
         <span style="font-weight:500;font-size:14px;color:var(--text)"><i class="fa-solid fa-calendar-days" style="color:var(--blue)"></i> Reuniones — ${esc(ejeNombre)}</span>
         ${puedeCrear ? `<button class="btn-add-inline"
-          onclick="abrirModalReunion('${esc(ejeNombre).replace(/'/g,"\'")}')"><i class="fa-solid fa-plus"></i> Agregar reunión</button>` : ''}
+          data-eje="${esc(ejeNombre)}" onclick="abrirModalReunion(this.dataset.eje)"><i class="fa-solid fa-plus"></i> Agregar reunión</button>` : ''}
       </div>
       <table class="repo-table" style="font-size:12px">
         <thead><tr>
@@ -2551,7 +2650,7 @@ window.abrirModalReunion = function(ejeNombre) {
 window.abrirEditarReunion = function(id) {
   const r = reunionesData.find(x => x.id === id);
   if (!r) return;
-  const canDelete = Dir.puedeGestionar(dirDeEje(r.eje_nombre), r.creado_por);
+  const canDelete = Dir.puedeBorrar(dirDeEje(r.eje_nombre), r.creado_por);
   document.getElementById('reunionId').value        = r.id;
   document.getElementById('reunionEjeNombre').value = r.eje_nombre;
   document.getElementById('reunionNombre').value    = r.nombre || '';
@@ -2649,7 +2748,7 @@ window.eliminarEje = async function(nombreEje) {
   // Chequeo de permiso ANTES de borrar nada, para no dejar borrados a medias
   const { data: ejeRow, error: ejeCheckError } = await sb.from('ejes').select('creado_por').eq('nombre', nombreEje).maybeSingle();
   if (ejeCheckError) { alert('Error: ' + ejeCheckError.message); return; }
-  if (!Dir.puedeGestionar(dirDeEje(nombreEje), ejeRow?.creado_por)) {
+  if (!Dir.puedeBorrar(dirDeEje(nombreEje), ejeRow?.creado_por)) {
     alert('No tenés permiso para eliminar este eje.\nSolo pueden hacerlo quien lo creó, el director de esa dirección o un administrador.');
     return;
   }
@@ -2695,7 +2794,7 @@ window.eliminarHito = async function(actividadGeneral, nombreHito) {
   // Chequeo de permiso ANTES de borrar nada
   const { data: hitoRow, error: hitoCheckError } = await sb.from('hitos').select('creado_por').eq('eje_nombre', actividadGeneral).eq('nombre', nombreHito).maybeSingle();
   if (hitoCheckError) { alert('Error: ' + hitoCheckError.message); return; }
-  if (!Dir.puedeGestionar(dirDeEje(actividadGeneral), hitoRow?.creado_por)) {
+  if (!Dir.puedeBorrar(dirDeEje(actividadGeneral), hitoRow?.creado_por)) {
     alert('No tenés permiso para eliminar este hito.\nSolo pueden hacerlo quien lo creó, el director de esa dirección o un administrador.');
     return;
   }

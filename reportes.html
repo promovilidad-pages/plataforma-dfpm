@@ -831,7 +831,7 @@ let currentPerfil = null;
 
 function esc(s) {
   return (s||'').toString()
-    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 function pctColor(p) {
@@ -909,7 +909,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (tab === 'poi') loadPoi();
     if (tab === 'evidencias') loadEvidencias();
     if (tab === 'comisiones') loadComisiones();
-  });
+  }, true);
   aplicarDireccion();
 
   document.getElementById('lastUpdate').textContent =
@@ -1807,13 +1807,10 @@ function renderEvidencias() {
           ? `<span style="display:inline-flex;align-items:center;gap:5px;height:22px;background:var(--ok-bg);color:var(--ok);font-size:11.5px;font-weight:500;padding:0 8px;border-radius:6px;white-space:nowrap"><i class="fa-solid fa-check"></i> 100%</span>`
           : `<span style="display:inline-flex;align-items:center;gap:5px;height:22px;background:var(--warn-bg);color:var(--warn);font-size:11.5px;font-weight:500;padding:0 8px;border-radius:6px;white-space:nowrap"><i class="fa-solid fa-hourglass-half"></i> ${prom}%</span>`;
 
-        const ejeEsc  = esc(eje.nombre).replace(/'/g,"\'");
-        const hitoEsc = esc(hito.nombre).replace(/'/g,"\'");
-
         const esPoi = currentPerfil?.rol === 'poi' || !Dir.puedeGrabar(Dir.deEje(eje));   // solo lectura
         const evidenciaHTML = ev
-          ? esPoi
-            ? `<a href="${esc(ev.url||'#')}" target="_blank" rel="noopener"
+          ? esPoi || !Dir.puedeGestionar(Dir.deEje(eje), ev.creado_por)
+            ? `<a href="${esc(urlSegura(ev.url))}" target="_blank" rel="noopener"
                 style="font-size:13px;color:var(--primary-ink);font-weight:500;text-decoration:none">
                 <i class="fa-solid fa-link"></i> ${esc(ev.descripcion||'Ver documento').substring(0,40)}${(ev.descripcion||'').length>40?'…':''}
               </a>`
@@ -1823,7 +1820,7 @@ function renderEvidencias() {
               </button>`
           : esPoi
             ? `<span style="font-size:13px;color:var(--text-3)">Sin evidencia registrada</span>`
-            : `<button onclick="abrirNuevaEvidencia('${ejeEsc}','${hitoEsc}')"
+            : `<button data-eje="${esc(eje.nombre)}" data-hito="${esc(hito.nombre)}" onclick="abrirNuevaEvidencia(this.dataset.eje,this.dataset.hito)"
                 style="font-size:13px;font-weight:500;height:32px;padding:0 14px 0 12px;border-radius:999px;border:1px solid transparent;background:var(--primary-soft);color:var(--primary-ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-family:inherit">
                 <i class="fa-solid fa-plus"></i> Agregar enlace
               </button>`;
@@ -1903,7 +1900,7 @@ function abrirNuevaEvidencia(ejeNombre, hitoNombre) {
 function abrirEditarEvidencia(id) {
   const ev = evidenciasData.find(e => e.id === id);
   if (!ev) return;
-  const canDelete = Dir.puedeGestionar(Dir.deEje(todosEjes.find(e => e.nombre === ev.eje_nombre)), ev.creado_por);
+  const canDelete = Dir.puedeBorrar(Dir.deEje(todosEjes.find(e => e.nombre === ev.eje_nombre)), ev.creado_por);
   document.getElementById('evId').value          = ev.id;
   document.getElementById('evEjeNombre').value   = ev.eje_nombre;
   document.getElementById('evHitoNombre').value  = ev.hito_nombre;

@@ -34,8 +34,8 @@
   const MODOS = {
     eje:    { tabla: 'ayudas_memoria',        clave: 'eje_id',
               vacio: 'Este eje aún no tiene ayuda memoria.',
-              sinPermiso: 'Solo el administrador, el director o quien creó el eje puede crearla.',
-              quienEdita: 'Solo el administrador, el director o quien creó el eje puede editar.' },
+              sinPermiso: 'Solo el administrador, el director, un coordinador o quien creó el eje puede crearla.',
+              quienEdita: 'Solo el administrador, el director, un coordinador o quien creó el eje puede editar.' },
     ciudad: { tabla: 'ayudas_memoria_ciudad', clave: 'ciudad_id',
               vacio: 'Esta ciudad aún no tiene ayuda memoria.',
               sinPermiso: 'Solo el responsable de la ciudad o el administrador puede crearla.',
@@ -170,7 +170,7 @@
       st.registro = resAM.data || null;
       // Admin: todas. Director y creador del eje: solo si el eje es de su dirección (DFPM / DGI).
       st.puedeEditar = st.perfil?.rol === 'admin' || (user && st.perfil?.direccion === st.eje.direccion &&
-        st.perfil?.rol !== 'ejecutivo' && (st.perfil?.rol === 'director' || st.eje.creado_por === user.id));
+        st.perfil?.rol !== 'ejecutivo' && (['director', 'coordinador'].includes(st.perfil?.rol) || st.eje.creado_por === user.id));
       render();
     } catch (err) {
       document.getElementById('amBody').innerHTML =
